@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/native/" />
+  <Folder Name="/packaging/" />
+  <Folder Name="/sample/">
+    <Project Path="tesseract-sharp.Sample.Console/tesseract-sharp.Sample.Console.csproj" />
+  </Folder>
+  <Folder Name="/samples/" />
+  <Folder Name="/src/">
+    <Project Path="src/tesseract-sharp.Core/tesseract-sharp.Core.csproj" />
+    <Project Path="src/tesseract-sharp.Interop/tesseract-sharp.Interop.csproj" />
+    <Project Path="src/tesseract-sharp.Loader/tesseract-sharp.Loader.csproj" />
+    <Project Path="src/tesseract-sharp/tesseract-sharp.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/tesseract-sharp.IntegrationTests/tesseract-sharp.IntegrationTests.csproj" />
+    <Project Path="tests/tesseract-sharp.UnitTests/tesseract-sharp.UnitTests.csproj" />
+  </Folder>
+</Solution>

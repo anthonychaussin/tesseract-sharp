@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <None Include="..\..\assets\images\sample.png"
+          Condition="Exists('..\..\assets\images\sample.png')"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="assets\images\sample.png" />
+  </ItemGroup>
+</Project>
