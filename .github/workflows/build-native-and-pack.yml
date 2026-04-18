@@ -69,6 +69,15 @@ jobs:
       NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
     steps:
       - uses: actions/checkout@v5
+      - name: Setup .NET with NuGet cache
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            src/**/*.csproj
+            tests/**/*.csproj
       - name: Download native artifacts
         uses: actions/download-artifact@v5
         with:
