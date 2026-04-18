@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 		<PropertyGroup>
-			<PackageId>Tesseract-Sharp</PackageId>
+			<PackageId>AnthonyChaussin.TesseractSharp</PackageId>
 			<AssemblyName>tesseract_sharp</AssemblyName>
 			<RootNamespace>tesseract_sharp</RootNamespace>
 
