@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 		<PropertyGroup>
-			<PackageId>TesseractNet</PackageId>
+			<PackageId>TesseractOcrNet</PackageId>
 			<AssemblyName>tesseract_sharp</AssemblyName>
 			<RootNamespace>tesseract_sharp</RootNamespace>
 

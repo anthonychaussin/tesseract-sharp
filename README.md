@@ -13,7 +13,7 @@ OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simp
 ## NuGet
 
 ```powershell
-dotnet add package TesseractNet
+dotnet add package TesseractOcrNet
 ```
 
 ## Usage
