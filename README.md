@@ -1,5 +1,10 @@
 # Tesseract-Sharp
 
+[![NuGet](https://img.shields.io/nuget/v/TesseractOcrNet.svg)](https://www.nuget.org/packages/TesseractOcrNet)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/TesseractOcrNet.svg)](https://www.nuget.org/packages/TesseractOcrNet)
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE.txt)
+
 OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simple API.
 
 ## Features
