@@ -67,8 +67,11 @@ jobs:
       - build-native
     env:
       NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
       - uses: actions/checkout@v5
+      - name: Ensure NuGet cache directory exists
+        run: mkdir -p "$NUGET_PACKAGES"
       - name: Setup .NET with NuGet cache
         uses: actions/setup-dotnet@v5
         with:
