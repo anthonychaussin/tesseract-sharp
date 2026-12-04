@@ -13,7 +13,7 @@ OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simp
 - Native runtime packaging: Windows, Linux, macOS binaries included in the NuGet package.
 - Automatic tessdata handling: on-demand language download and local cache.
 - Configurable OCR behavior via strongly-typed options (`Language`, `PageSegMode`, `EngineMode`, custom tessdata path).
-- Built for modern .NET (`net10.0`) with nullable reference types enabled.
+- Built for modern .NET (`net11.0`) with nullable reference types enabled.
 
 ## NuGet
 
