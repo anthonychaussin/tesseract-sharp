@@ -82,7 +82,7 @@ jobs:
             src/**/*.csproj
             tests/**/*.csproj
       - name: Download native artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           path: native/artifacts
       - name: Normalize artifact folders
