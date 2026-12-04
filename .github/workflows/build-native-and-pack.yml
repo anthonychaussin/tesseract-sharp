@@ -56,7 +56,7 @@ jobs:
       - name: Build native
         run: ${{ matrix.script }}
       - name: Upload native artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.artifact }}
           path: native/artifacts/${{ matrix.artifact }}
@@ -119,7 +119,7 @@ jobs:
             -p:InformationalVersion=${{ steps.version.outputs.package_version }}+${{ github.sha }}
       - name: Upload NuGet
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: nuget
           path: |
