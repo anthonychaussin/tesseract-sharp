@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Restore native build cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             native/_build/${{ matrix.artifact }}/src
