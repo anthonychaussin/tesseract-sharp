@@ -78,6 +78,40 @@ namespace tesseract_sharp.Interop
         public static partial void TessBaseApiSetImage2(IntPtr apiHandle, IntPtr pixHandle);
 
         /// <summary>
+        /// Restricts recognition to a sub-rectangle of the current image.
+        /// Call after <see cref="TessBaseApiSetImage2"/>.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPISetRectangle")]
+        public static partial void TessBaseApiSetRectangle(IntPtr handle, int left, int top, int width, int height);
+
+        /// <summary>
+        /// Runs recognition on the current image.
+        /// </summary>
+        /// <param name="handle">API handle.</param>
+        /// <param name="monitor">Optional progress monitor; pass <see cref="IntPtr.Zero"/> when unused.</param>
+        /// <returns>Zero on success.</returns>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIRecognize")]
+        public static partial int TessBaseApiRecognize(IntPtr handle, IntPtr monitor);
+
+        /// <summary>
+        /// Clears recognition results and the adaptive classifier for the current page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIClear")]
+        public static partial void TessBaseApiClear(IntPtr handle);
+
+        /// <summary>
+        /// Clears the adaptive classifier only.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIClearAdaptiveClassifier")]
+        public static partial void TessBaseApiClearAdaptiveClassifier(IntPtr handle);
+
+        /// <summary>
+        /// Returns the tessdata path used by the initialized API (do not free).
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetDatapath")]
+        public static partial IntPtr TessBaseApiGetDatapath(IntPtr handle);
+
+        /// <summary>
         /// Retrieves recognized UTF-8 text.
         /// </summary>
         /// <param name="handle">API handle.</param>
@@ -95,11 +129,97 @@ namespace tesseract_sharp.Interop
         public static partial IntPtr TessBaseApiGetHocrText(IntPtr handle, int pageNumber);
 
         /// <summary>
+        /// Retrieves ALTO XML for the recognized page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetAltoText")]
+        public static partial IntPtr TessBaseApiGetAltoText(IntPtr handle, int pageNumber);
+
+        /// <summary>
+        /// Retrieves PAGE XML for the recognized page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetPAGEText")]
+        public static partial IntPtr TessBaseApiGetPageText(IntPtr handle, int pageNumber);
+
+        /// <summary>
         /// Frees a UTF-8 text buffer returned by Tesseract.
         /// </summary>
         /// <param name="textPtr">Pointer to the text buffer.</param>
         [LibraryImport("tesseract55", EntryPoint = "TessDeleteText")]
         public static partial void TessDeleteText(IntPtr textPtr);
+
+        /// <summary>
+        /// Creates a searchable-PDF result renderer.
+        /// </summary>
+        /// <param name="outputBase">Output path without the <c>.pdf</c> extension.</param>
+        /// <param name="dataDir">Tessdata directory (fonts / PDF resources).</param>
+        /// <param name="textOnly"><see langword="true"/> for text-only PDF.</param>
+        [LibraryImport("tesseract55", EntryPoint = "TessPDFRendererCreate", StringMarshalling = StringMarshalling.Utf8)]
+        public static partial IntPtr TessPdfRendererCreate(string outputBase, string dataDir, [MarshalAs(UnmanagedType.Bool)] bool textOnly);
+
+        /// <summary>
+        /// Creates an ALTO XML result renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessAltoRendererCreate", StringMarshalling = StringMarshalling.Utf8)]
+        public static partial IntPtr TessAltoRendererCreate(string outputBase);
+
+        /// <summary>
+        /// Creates a PAGE XML result renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessPAGERendererCreate", StringMarshalling = StringMarshalling.Utf8)]
+        public static partial IntPtr TessPageRendererCreate(string outputBase);
+
+        /// <summary>
+        /// Destroys a result renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessDeleteResultRenderer")]
+        public static partial void TessDeleteResultRenderer(IntPtr renderer);
+
+        /// <summary>
+        /// Begins a multi-page document on the renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultRendererBeginDocument", StringMarshalling = StringMarshalling.Utf8)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessResultRendererBeginDocument(IntPtr renderer, string title);
+
+        /// <summary>
+        /// Adds the current API recognition result to the renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultRendererAddImage")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessResultRendererAddImage(IntPtr renderer, IntPtr apiHandle);
+
+        /// <summary>
+        /// Ends the renderer document.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultRendererEndDocument")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessResultRendererEndDocument(IntPtr renderer);
+
+        /// <summary>
+        /// Processes one or more image files through a result renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIProcessPages", StringMarshalling = StringMarshalling.Utf8)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessBaseApiProcessPages(
+            IntPtr handle,
+            string fileName,
+            string? retryConfig,
+            int timeoutMillisec,
+            IntPtr renderer);
+
+        /// <summary>
+        /// Processes a single PIX through a result renderer.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIProcessPage", StringMarshalling = StringMarshalling.Utf8)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessBaseApiProcessPage(
+            IntPtr handle,
+            IntPtr pix,
+            int pageIndex,
+            string? fileName,
+            string? retryConfig,
+            int timeoutMillisec,
+            IntPtr renderer);
 
         /// <summary>
         /// Returns the mean confidence for the last recognition.

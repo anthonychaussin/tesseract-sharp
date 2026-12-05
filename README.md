@@ -12,7 +12,13 @@ OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simp
 - Simple API: extract text from an image with one method call.
 - Native runtime packaging: Windows, Linux, macOS binaries included in the NuGet package.
 - Automatic tessdata handling: on-demand language download and local cache.
-- Configurable OCR behavior via strongly-typed options (`Language`, `PageSegMode`, `EngineMode`, custom tessdata path).
+- Layout: words, lines, paragraphs, blocks with bounding boxes.
+- ROI: recognize a sub-rectangle of an image (`ReadRegion` / `OcrOptions.Region`).
+- Search: `Contains`, `FindText`, `FindMatches` (string + regex).
+- Tables: heuristic `ReadTable` from word boxes.
+- Exports: hOCR, ALTO, PAGE XML, searchable PDF.
+- Async / batch: `ReadAsync`, `ReadTextAsync`, `Ocr.Batch` (one engine per worker).
+- Business helpers: IBAN, SIRET, dates, amounts (`OcrExtractors` / `Ocr.Extract*`).
 - Tesseract **5.5.5** features: multi-column layout (`AutoColumns`) and LSTM font attributes (`EstimateFontAttributes`).
 - Built for modern .NET (`net11.0`) with nullable reference types enabled.
 
@@ -46,6 +52,62 @@ foreach (OcrWord word in result.Words ?? [])
 {
     Console.WriteLine($"{word.Text} bold={word.FontAttributes?.IsBold} italic={word.FontAttributes?.IsItalic}");
 }
+```
+
+### Lines / blocks
+
+```csharp
+IReadOnlyList<OcrLine> lines = Ocr.ReadLines("page.png");
+IReadOnlyList<OcrBlock> blocks = Ocr.ReadBlocks("page.png");
+```
+
+### Region of interest
+
+```csharp
+var region = new OcrRect(left: 40, top: 120, width: 400, height: 80);
+OcrResult crop = Ocr.ReadRegion("page.png", region);
+```
+
+### Search
+
+```csharp
+bool found = Ocr.Contains("page.png", "Oliver");
+IReadOnlyList<OcrMatch> matches = Ocr.FindText("page.png", "Oliver", includeBoundingBoxes: true);
+```
+
+### Table (heuristic)
+
+```csharp
+OcrTable table = Ocr.ReadTable("invoice.png");
+string cell = table.GetText(row: 1, column: 2);
+```
+
+### Exports
+
+```csharp
+var xml = Ocr.Read("page.png", new OcrOptions { IncludeAlto = true, IncludePageXml = true });
+Ocr.WriteSearchablePdf("page.png", "out.pdf");
+Ocr.WriteAlto("page.png", "out.alto.xml");
+```
+
+### Async / batch
+
+```csharp
+OcrResult asyncResult = await Ocr.ReadAsync("page.png");
+IReadOnlyList<OcrBatchItem> batch = await Ocr.Batch(new[] { "a.png", "b.png" }, maxDegreeOfParallelism: 2);
+```
+
+> A single `OcrEngine` instance is **not** thread-safe. Batch creates one engine per worker.
+
+### Business extractors
+
+```csharp
+if (Ocr.TryExtractIban("iban.png", out string iban))
+    Console.WriteLine(iban);
+
+IReadOnlyList<string> sirets = Ocr.ExtractSiretsFromText(ocrText);
+IReadOnlyList<DateOnly> dates = Ocr.ExtractDatesFromText(ocrText);
+IReadOnlyList<decimal> amounts = Ocr.ExtractAmountsFromText(ocrText);
 ```
 
 ## Tessdata Management

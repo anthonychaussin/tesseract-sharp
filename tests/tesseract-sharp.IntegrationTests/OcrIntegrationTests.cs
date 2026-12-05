@@ -88,6 +88,90 @@ namespace tesseract_sharp.IntegrationTests
             Assert.False(string.IsNullOrWhiteSpace(result.Hocr));
         }
 
+        [Fact]
+        public void ReadLines_ReturnsLayout()
+        {
+            string imagePath = TestImagePath();
+            IReadOnlyList<OcrLine> lines = Ocr.ReadLines(imagePath);
+            Assert.NotEmpty(lines);
+            Assert.Contains(lines, l => l.Text.Contains("Oliver", StringComparison.OrdinalIgnoreCase)
+                || l.Text.Contains("Chapter", StringComparison.OrdinalIgnoreCase));
+            Assert.True(lines[0].Right > lines[0].Left);
+        }
+
+        [Fact]
+        public void ReadRegion_RestrictsRecognition()
+        {
+            string imagePath = TestImagePath();
+            OcrResult full = Ocr.Read(imagePath, new OcrOptions { IncludeWords = true });
+            Assert.NotNull(full.Words);
+            Assert.NotEmpty(full.Words);
+
+            OcrWord anchor = full.Words!.First(w => w.Text.Contains("Oliver", StringComparison.OrdinalIgnoreCase)
+                || w.Text.Contains("Chapter", StringComparison.OrdinalIgnoreCase));
+
+            var region = new OcrRect(
+                Math.Max(0, anchor.Left - 5),
+                Math.Max(0, anchor.Top - 5),
+                Math.Max(1, anchor.Right - anchor.Left + 10),
+                Math.Max(1, anchor.Bottom - anchor.Top + 10));
+
+            OcrResult cropped = Ocr.ReadRegion(imagePath, region);
+            Assert.False(string.IsNullOrWhiteSpace(cropped.Text));
+            Assert.True(cropped.Text.Length <= full.Text.Length);
+        }
+
+        [Fact]
+        public void Contains_FindsOliver()
+        {
+            Assert.True(Ocr.Contains(TestImagePath(), "Oliver"));
+        }
+
+        [Fact]
+        public void Read_WithAltoAndPageXml_ReturnsMarkup()
+        {
+            OcrResult result = Ocr.Read(TestImagePath(), new OcrOptions
+            {
+                IncludeAlto = true,
+                IncludePageXml = true
+            });
+
+            Assert.False(string.IsNullOrWhiteSpace(result.Alto));
+            Assert.False(string.IsNullOrWhiteSpace(result.PageXml));
+        }
+
+        [Fact]
+        public async Task Batch_ProcessesImages()
+        {
+            string imagePath = TestImagePath();
+            IReadOnlyList<OcrBatchItem> items = await Ocr.Batch(new[] { imagePath, imagePath }, maxDegreeOfParallelism: 2);
+
+            Assert.Equal(2, items.Count);
+            Assert.All(items, item =>
+            {
+                Assert.Null(item.Exception);
+                Assert.NotNull(item.Result);
+                Assert.False(string.IsNullOrWhiteSpace(item.Result!.Text));
+            });
+        }
+
+        [Fact]
+        public async Task ReadAsync_CancelsBeforeStart()
+        {
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => Ocr.ReadAsync(TestImagePath(), cancellationToken: cts.Token));
+        }
+
+        private static string TestImagePath()
+        {
+            string imagePath = Path.Combine(AppContext.BaseDirectory, "assets", "test.png");
+            Assert.True(File.Exists(imagePath), $"Missing test asset: {imagePath}");
+            return imagePath;
+        }
+
         private static bool IsAtLeastVersion(string version, int major, int minor, int patch)
         {
             // Native strings look like "5.5.2" or "5.5.5-..."

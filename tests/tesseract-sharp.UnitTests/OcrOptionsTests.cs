@@ -18,7 +18,13 @@ namespace tesseract_sharp.UnitTests
             Assert.False(options.AutoColumns);
             Assert.False(options.EstimateFontAttributes);
             Assert.False(options.IncludeWords);
+            Assert.False(options.IncludeLines);
+            Assert.False(options.IncludeParagraphs);
+            Assert.False(options.IncludeBlocks);
             Assert.False(options.IncludeHocr);
+            Assert.False(options.IncludeAlto);
+            Assert.False(options.IncludePageXml);
+            Assert.Null(options.Region);
             Assert.Null(options.Variables);
         }
 
