@@ -8,6 +8,7 @@ namespace tesseract_sharp
     /// </summary>
     public sealed class OcrEngine : IOcrEngine
     {
+        private readonly OcrOptions _options;
         private IntPtr _apiHandle;
         private bool _disposed;
 
@@ -19,6 +20,7 @@ namespace tesseract_sharp
         public OcrEngine(OcrOptions options)
         {
             ArgumentNullException.ThrowIfNull(options);
+            _options = options;
 
             TesseractNativeLoader.EnsureLoaded(typeof(NativeMethods).Assembly);
 
@@ -39,6 +41,7 @@ namespace tesseract_sharp
                     throw new OcrException($"Tesseract initialization failed for language '{language}'.");
 
                 NativeMethods.TessBaseApiSetPageSegMode(_apiHandle, (int)options.PageSegMode);
+                ApplyEngineVariables();
             }
             catch
             {
@@ -96,6 +99,35 @@ namespace tesseract_sharp
             return ReadInternal(pix);
         }
 
+        private void ApplyEngineVariables()
+        {
+            // Only set when enabled: these vars were added in Tesseract 5.5.5 and
+            // default to off, so skipping keeps older runtimes working.
+            if (_options.AutoColumns)
+                SetRequiredVariable("textord_auto_columns", "1");
+
+            if (_options.EstimateFontAttributes)
+                SetRequiredVariable("lstm_font_attributes", "1");
+
+            if (_options.Variables is null)
+                return;
+
+            foreach ((string name, string value) in _options.Variables)
+            {
+                if (string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                SetRequiredVariable(name, value ?? string.Empty);
+            }
+        }
+
+        private void SetRequiredVariable(string name, string value)
+        {
+            if (!NativeMethods.TessBaseApiSetVariable(_apiHandle, name, value))
+                throw new OcrException(
+                    $"Failed to set Tesseract variable '{name}'. Native runtime may be older than 5.5.5 or the name is unknown.");
+        }
+
         private OcrResult ReadInternal(IntPtr pix)
         {
             try
@@ -110,11 +142,14 @@ namespace tesseract_sharp
                 {
                     string text = NativeMethods.PtrToUtf8String(textPtr);
                     float confidence = NativeMethods.TessBaseApiMeanTextConf(_apiHandle);
+                    bool collectWords = _options.IncludeWords || _options.EstimateFontAttributes;
 
                     return new OcrResult
                     {
                         Text = text,
-                        Confidence = confidence
+                        Confidence = confidence,
+                        Words = collectWords ? CollectWords() : null,
+                        Hocr = _options.IncludeHocr ? ReadHocr() : null
                     };
                 }
                 finally
@@ -127,6 +162,114 @@ namespace tesseract_sharp
                 IntPtr pixRef = pix;
                 NativeMethods.PixDestroy(ref pixRef);
             }
+        }
+
+        private string ReadHocr()
+        {
+            IntPtr hocrPtr = NativeMethods.TessBaseApiGetHocrText(_apiHandle, 0);
+            if (hocrPtr == IntPtr.Zero)
+                return string.Empty;
+
+            try
+            {
+                return NativeMethods.PtrToUtf8String(hocrPtr);
+            }
+            finally
+            {
+                NativeMethods.TessDeleteText(hocrPtr);
+            }
+        }
+
+        private IReadOnlyList<OcrWord> CollectWords()
+        {
+            IntPtr iterator = NativeMethods.TessBaseApiGetIterator(_apiHandle);
+            if (iterator == IntPtr.Zero)
+                return Array.Empty<OcrWord>();
+
+            var words = new List<OcrWord>();
+            int wordLevel = (int)PageIteratorLevel.Word;
+
+            try
+            {
+                do
+                {
+                    IntPtr wordPtr = NativeMethods.TessResultIteratorGetUtf8Text(iterator, wordLevel);
+                    string wordText = string.Empty;
+                    if (wordPtr != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            wordText = NativeMethods.PtrToUtf8String(wordPtr).Trim();
+                        }
+                        finally
+                        {
+                            NativeMethods.TessDeleteText(wordPtr);
+                        }
+                    }
+
+                    if (wordText.Length == 0)
+                        continue;
+
+                    float confidence = NativeMethods.TessResultIteratorConfidence(iterator, wordLevel);
+
+                    int left = 0, top = 0, right = 0, bottom = 0;
+                    IntPtr pageIterator = NativeMethods.TessResultIteratorGetPageIterator(iterator);
+                    if (pageIterator != IntPtr.Zero)
+                    {
+                        NativeMethods.TessPageIteratorBoundingBox(
+                            pageIterator,
+                            wordLevel,
+                            out left,
+                            out top,
+                            out right,
+                            out bottom);
+                    }
+
+                    OcrFontAttributes? fontAttributes = null;
+                    if (_options.EstimateFontAttributes)
+                    {
+                        NativeMethods.TessResultIteratorWordFontAttributes(
+                            iterator,
+                            out int isBold,
+                            out int isItalic,
+                            out int isUnderlined,
+                            out int isMonospace,
+                            out int isSerif,
+                            out int isSmallCaps,
+                            out int pointSize,
+                            out _);
+
+                        fontAttributes = new OcrFontAttributes
+                        {
+                            IsBold = isBold != 0,
+                            IsItalic = isItalic != 0,
+                            IsUnderlined = isUnderlined != 0,
+                            IsMonospace = isMonospace != 0,
+                            IsSerif = isSerif != 0,
+                            IsSmallCaps = isSmallCaps != 0,
+                            PointSize = pointSize
+                        };
+                    }
+
+                    words.Add(new OcrWord
+                    {
+                        Text = wordText,
+                        Confidence = confidence,
+                        Left = left,
+                        Top = top,
+                        Right = right,
+                        Bottom = bottom,
+                        FontAttributes = fontAttributes
+                    });
+                }
+                while (NativeMethods.TessResultIteratorNext(iterator, wordLevel));
+            }
+            finally
+            {
+                NativeMethods.TessResultIteratorDelete(iterator);
+            }
+
+            return words;
         }
 
         private static byte[] ReadAllBytes(Stream input)

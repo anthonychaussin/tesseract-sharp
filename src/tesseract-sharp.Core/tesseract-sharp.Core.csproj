@@ -6,5 +6,6 @@
 		<AssemblyName>tesseract_sharp.Core</AssemblyName>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
+		<IsPackable>false</IsPackable>
 	</PropertyGroup>
 </Project>

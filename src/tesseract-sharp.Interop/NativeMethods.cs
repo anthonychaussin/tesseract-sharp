@@ -59,6 +59,17 @@ namespace tesseract_sharp.Interop
         public static partial void TessBaseApiSetPageSegMode(IntPtr handle, int mode);
 
         /// <summary>
+        /// Sets a Tesseract configuration variable.
+        /// </summary>
+        /// <param name="handle">API handle.</param>
+        /// <param name="name">Variable name.</param>
+        /// <param name="value">Variable value.</param>
+        /// <returns><see langword="true"/> when the variable was accepted.</returns>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPISetVariable", StringMarshalling = StringMarshalling.Utf8)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessBaseApiSetVariable(IntPtr handle, string name, string value);
+
+        /// <summary>
         /// Sets the image for recognition.
         /// </summary>
         /// <param name="apiHandle">API handle.</param>
@@ -75,6 +86,15 @@ namespace tesseract_sharp.Interop
         public static partial IntPtr TessBaseApiGetUtf8Text(IntPtr handle);
 
         /// <summary>
+        /// Retrieves recognized text as hOCR markup.
+        /// </summary>
+        /// <param name="handle">API handle.</param>
+        /// <param name="pageNumber">Zero-based page number written into the hOCR.</param>
+        /// <returns>A pointer to a UTF-8 string.</returns>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetHOCRText")]
+        public static partial IntPtr TessBaseApiGetHocrText(IntPtr handle, int pageNumber);
+
+        /// <summary>
         /// Frees a UTF-8 text buffer returned by Tesseract.
         /// </summary>
         /// <param name="textPtr">Pointer to the text buffer.</param>
@@ -88,6 +108,74 @@ namespace tesseract_sharp.Interop
         /// <returns>Mean confidence (0-100).</returns>
         [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIMeanTextConf")]
         public static partial int TessBaseApiMeanTextConf(IntPtr handle);
+
+        /// <summary>
+        /// Returns an iterator over the last recognition result.
+        /// </summary>
+        /// <param name="handle">API handle.</param>
+        /// <returns>Result iterator handle, or zero when unavailable.</returns>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetIterator")]
+        public static partial IntPtr TessBaseApiGetIterator(IntPtr handle);
+
+        /// <summary>
+        /// Deletes a result iterator.
+        /// </summary>
+        /// <param name="handle">Result iterator handle.</param>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorDelete")]
+        public static partial void TessResultIteratorDelete(IntPtr handle);
+
+        /// <summary>
+        /// Advances a result iterator to the next element at the given level.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorNext")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessResultIteratorNext(IntPtr handle, int level);
+
+        /// <summary>
+        /// Returns UTF-8 text for the current iterator element.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorGetUTF8Text")]
+        public static partial IntPtr TessResultIteratorGetUtf8Text(IntPtr handle, int level);
+
+        /// <summary>
+        /// Returns confidence for the current iterator element.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorConfidence")]
+        public static partial float TessResultIteratorConfidence(IntPtr handle, int level);
+
+        /// <summary>
+        /// Returns the page iterator view of a result iterator.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorGetPageIterator")]
+        public static partial IntPtr TessResultIteratorGetPageIterator(IntPtr handle);
+
+        /// <summary>
+        /// Returns the bounding box for the current page iterator element.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessPageIteratorBoundingBox")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessPageIteratorBoundingBox(
+            IntPtr handle,
+            int level,
+            out int left,
+            out int top,
+            out int right,
+            out int bottom);
+
+        /// <summary>
+        /// Returns font attribute estimates for the current word.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessResultIteratorWordFontAttributes")]
+        public static partial IntPtr TessResultIteratorWordFontAttributes(
+            IntPtr handle,
+            out int isBold,
+            out int isItalic,
+            out int isUnderlined,
+            out int isMonospace,
+            out int isSerif,
+            out int isSmallCaps,
+            out int pointSize,
+            out int fontId);
 
         /// <summary>
         /// Loads an image file via Leptonica.

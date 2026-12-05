@@ -10,7 +10,7 @@ namespace tesseract_sharp.IntegrationTests
         {
             string? runNetworkTests = Environment.GetEnvironmentVariable("TESSERACT_SHARP_RUN_NETWORK_TESTS");
             if (!string.Equals(runNetworkTests, "1", StringComparison.Ordinal))
-                throw new SkipException("Set TESSERACT_SHARP_RUN_NETWORK_TESTS=1 to enable network download tests.");
+                throw SkipException.ForSkip("Set TESSERACT_SHARP_RUN_NETWORK_TESTS=1 to enable network download tests.");
         }
 
         [Fact]
@@ -23,7 +23,7 @@ namespace tesseract_sharp.IntegrationTests
 
             try
             {
-                string resolved = TessdataLocator.ResolveTessdataPath(tempDir, "fra");
+                string resolved = TessdataLocator.ResolveTessdataPath(tempDir, "fra", allowDownload: true);
 
                 string downloadedFile = Path.Combine(resolved, "fra.traineddata");
                 Assert.True(File.Exists(downloadedFile));
@@ -46,7 +46,7 @@ namespace tesseract_sharp.IntegrationTests
 
             try
             {
-                string resolved = TessdataLocator.ResolveTessdataPath(tempDir, "eng+fra");
+                string resolved = TessdataLocator.ResolveTessdataPath(tempDir, "eng+fra", allowDownload: true);
 
                 string engFile = Path.Combine(resolved, "eng.traineddata");
                 string fraFile = Path.Combine(resolved, "fra.traineddata");

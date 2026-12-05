@@ -24,10 +24,20 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<ProjectReference Include="..\tesseract-sharp.Core\tesseract-sharp.Core.csproj" />
-		<ProjectReference Include="..\tesseract-sharp.Interop\tesseract-sharp.Interop.csproj" />
-		<ProjectReference Include="..\tesseract-sharp.Loader\tesseract-sharp.Loader.csproj" />
+		<ProjectReference Include="..\tesseract-sharp.Core\tesseract-sharp.Core.csproj" PrivateAssets="all" />
+		<ProjectReference Include="..\tesseract-sharp.Interop\tesseract-sharp.Interop.csproj" PrivateAssets="all" />
+		<ProjectReference Include="..\tesseract-sharp.Loader\tesseract-sharp.Loader.csproj" PrivateAssets="all" />
 	</ItemGroup>
+
+	<!-- Bundle internal project assemblies into this single NuGet package. -->
+	<PropertyGroup>
+		<TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeProjectReferencesInPackage</TargetsForTfmSpecificBuildOutput>
+	</PropertyGroup>
+	<Target Name="IncludeProjectReferencesInPackage" DependsOnTargets="BuildOnlySettings;ResolveReferences">
+		<ItemGroup>
+			<BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" />
+		</ItemGroup>
+	</Target>
 
 		<ItemGroup>
 			<None Include="..\..\assets\native\win-x64\*.dll" Condition="Exists('..\..\assets\native\win-x64')" Pack="true" PackagePath="runtimes/win-x64/native/" CopyToOutputDirectory="PreserveNewest" TargetPath="runtimes\win-x64\native\%(Filename)%(Extension)" Link="assets\native\win-x64\%(Filename)%(Extension)" />

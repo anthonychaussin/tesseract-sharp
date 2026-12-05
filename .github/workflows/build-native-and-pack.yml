@@ -11,7 +11,7 @@ jobs:
     name: build-${{ matrix.artifact }}
     runs-on: ${{ matrix.runner }}
     env:
-      TESSERACT_REF: 5.5.1
+      TESSERACT_REF: 5.5.5
       TESSERACT_REPO: https://github.com/tesseract-ocr/tesseract
       LEPTONICA_VERSION: 1.87.0
     strategy:
@@ -65,8 +65,11 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - build-native
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
     env:
-      NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
       - uses: actions/checkout@v7
@@ -125,10 +128,14 @@ jobs:
           path: |
             src/tesseract-sharp/bin/Release/*.nupkg
             src/tesseract-sharp/bin/Release/*.snupkg
+      - name: NuGet login (OIDC → temp API key)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: anthonychaussin
       - name: Publish NuGet
-        if: env.NUGET_API_KEY != ''
         run: |
           dotnet nuget push src/tesseract-sharp/bin/Release/*.nupkg \
-            --api-key "$NUGET_API_KEY" \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate

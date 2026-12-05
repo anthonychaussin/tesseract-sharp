@@ -7,7 +7,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if ([string]::IsNullOrWhiteSpace($TesseractRef)) { $TesseractRef = '5.5.1' }
+if ([string]::IsNullOrWhiteSpace($TesseractRef)) { $TesseractRef = '5.5.5' }
 if ([string]::IsNullOrWhiteSpace($LeptonicaVersion)) { $LeptonicaVersion = '1.87.0' }
 if ([string]::IsNullOrWhiteSpace($TesseractRepo)) { $TesseractRepo = 'https://github.com/tesseract-ocr/tesseract' }
 

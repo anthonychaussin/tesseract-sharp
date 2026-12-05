@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\tesseract-sharp\tesseract-sharp.csproj" />
+    <ProjectReference Include="..\..\src\tesseract-sharp.Core\tesseract-sharp.Core.csproj" />
+    <ProjectReference Include="..\..\src\tesseract-sharp.Loader\tesseract-sharp.Loader.csproj" />
   </ItemGroup>
 
   <ItemGroup>
