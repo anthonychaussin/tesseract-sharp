@@ -3,6 +3,9 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT_DIR="${1:-$ROOT_DIR/native/artifacts/osx-arm64}"
+# Workflow may pass a relative path; resolve before any cd.
+mkdir -p "$OUT_DIR"
+OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 RID="$(basename "$OUT_DIR")"
 TESSERACT_REF="${TESSERACT_REF:-5.5.5}"
 LEPTONICA_VERSION="${LEPTONICA_VERSION:-1.87.0}"
@@ -11,7 +14,7 @@ BUILD_ROOT="$ROOT_DIR/native/_build/$RID"
 SRC_DIR="$BUILD_ROOT/src"
 INSTALL_DIR="$BUILD_ROOT/install"
 
-mkdir -p "$SRC_DIR" "$INSTALL_DIR" "$OUT_DIR"
+mkdir -p "$SRC_DIR" "$INSTALL_DIR"
 
 cd "$SRC_DIR"
 
