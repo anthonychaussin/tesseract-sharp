@@ -1,8 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
-		<PropertyGroup>
-			<PackageId>TesseractOcrNet</PackageId>
-			<AssemblyName>tesseract_sharp</AssemblyName>
-			<RootNamespace>tesseract_sharp</RootNamespace>
+	<PropertyGroup>
+		<PackageId>TesseractOcrNet</PackageId>
+		<AssemblyName>tesseract_sharp</AssemblyName>
+		<RootNamespace>tesseract_sharp</RootNamespace>
+		<TargetFrameworks>net8.0;net11.0</TargetFrameworks>
+		<TargetFramework></TargetFramework>
 
 		<GeneratePackageOnBuild>false</GeneratePackageOnBuild>
 		<PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -29,6 +31,10 @@
 		<ProjectReference Include="..\tesseract-sharp.Loader\tesseract-sharp.Loader.csproj" PrivateAssets="all" />
 	</ItemGroup>
 
+	<ItemGroup>
+		<PackageReference Include="SkiaSharp" Version="3.119.1" />
+	</ItemGroup>
+
 	<!-- Bundle internal project assemblies into this single NuGet package. -->
 	<PropertyGroup>
 		<TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);IncludeProjectReferencesInPackage</TargetsForTfmSpecificBuildOutput>
@@ -39,10 +45,10 @@
 		</ItemGroup>
 	</Target>
 
-		<ItemGroup>
-			<None Include="..\..\assets\native\win-x64\*.dll" Condition="Exists('..\..\assets\native\win-x64')" Pack="true" PackagePath="runtimes/win-x64/native/" CopyToOutputDirectory="PreserveNewest" TargetPath="runtimes\win-x64\native\%(Filename)%(Extension)" Link="assets\native\win-x64\%(Filename)%(Extension)" />
+	<ItemGroup>
+		<None Include="..\..\assets\native\win-x64\*.dll" Condition="Exists('..\..\assets\native\win-x64')" Pack="true" PackagePath="runtimes/win-x64/native/" CopyToOutputDirectory="PreserveNewest" TargetPath="runtimes\win-x64\native\%(Filename)%(Extension)" Link="assets\native\win-x64\%(Filename)%(Extension)" />
 
-			<None Include="..\..\assets\native\win-arm64\*.dll" Condition="Exists('..\..\assets\native\win-arm64')" Pack="true" PackagePath="runtimes/win-arm64/native/" CopyToOutputDirectory="PreserveNewest" TargetPath="runtimes\win-arm64\native\%(Filename)%(Extension)" Link="assets\native\win-arm64\%(Filename)%(Extension)" />
+		<None Include="..\..\assets\native\win-arm64\*.dll" Condition="Exists('..\..\assets\native\win-arm64')" Pack="true" PackagePath="runtimes/win-arm64/native/" CopyToOutputDirectory="PreserveNewest" TargetPath="runtimes\win-arm64\native\%(Filename)%(Extension)" Link="assets\native\win-arm64\%(Filename)%(Extension)" />
 
 		<None Include="..\..\assets\tessdata\eng.traineddata" Pack="true" PackagePath="contentFiles/any/any/tessdata/" CopyToOutputDirectory="PreserveNewest" TargetPath="tessdata\eng.traineddata" />
 
@@ -50,19 +56,18 @@
 
 		<None Include="..\..\packaging\icon.png" Pack="true" PackagePath="\" />
 
-			<None Include="..\..\native\artifacts\linux-x64\*.so" Condition="Exists('..\..\native\artifacts\linux-x64')" Pack="true" PackagePath="runtimes/linux-x64/native/" />
+		<None Include="..\..\native\artifacts\linux-x64\*.so" Condition="Exists('..\..\native\artifacts\linux-x64')" Pack="true" PackagePath="runtimes/linux-x64/native/" />
 
-			<None Include="..\..\native\artifacts\linux-arm64\*.so" Condition="Exists('..\..\native\artifacts\linux-arm64')" Pack="true" PackagePath="runtimes/linux-arm64/native/" />
+		<None Include="..\..\native\artifacts\linux-arm64\*.so" Condition="Exists('..\..\native\artifacts\linux-arm64')" Pack="true" PackagePath="runtimes/linux-arm64/native/" />
 
-			<None Include="..\..\native\artifacts\osx-arm64\*.dylib" Condition="Exists('..\..\native\artifacts\osx-arm64')" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
+		<None Include="..\..\native\artifacts\osx-arm64\*.dylib" Condition="Exists('..\..\native\artifacts\osx-arm64')" Pack="true" PackagePath="runtimes/osx-arm64/native/" />
 
-			<None Include="..\..\native\artifacts\osx-x64\*.dylib" Condition="Exists('..\..\native\artifacts\osx-x64')" Pack="true" PackagePath="runtimes/osx-x64/native/" />
-		</ItemGroup>
+		<None Include="..\..\native\artifacts\osx-x64\*.dylib" Condition="Exists('..\..\native\artifacts\osx-x64')" Pack="true" PackagePath="runtimes/osx-x64/native/" />
 
-		<ItemGroup>
-		  <Using Include="tesseract_sharp.Core" />
-		</ItemGroup>
+		<None Include="..\..\schemas\ocr-result-v1.json" Condition="Exists('..\..\schemas\ocr-result-v1.json')" Pack="true" PackagePath="schemas/" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="tesseract_sharp.Core" />
+	</ItemGroup>
 </Project>
-
-
-

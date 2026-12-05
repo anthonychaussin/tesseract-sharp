@@ -25,6 +25,30 @@ namespace tesseract_sharp.Core
             @"(?<!\d)(?:€\s*)?(\d{1,3}(?:[ \u00A0]\d{3})*|\d+)([.,]\d{1,2})?(?:\s*€|€)?(?!\d)",
             RegexOptions.Compiled);
 
+        private static readonly Regex VatRegex = new(
+            @"\b(FR\s*[A-Z0-9]{2}\s*\d{3}\s*\d{3}\s*\d{3})\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex BicRegex = new(
+            @"\b([A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex InvoiceNumberRegex = new(
+            @"\b(?:facture|invoice|n[o°º]|num(?:ero|éro)?|ref(?:erence|érence)?)[\s.:#-]*([A-Z0-9][A-Z0-9\-/]{4,20})\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex LicensePlateRegex = new(
+            @"\b([A-Z]{2}[-\s]?\d{3}[-\s]?[A-Z]{2})\b",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex PostalAddressRegex = new(
+            @"\b(\d{5})\s+([A-ZÀ-Ü][A-Za-zÀ-ü\-']+(?:\s+[A-ZÀ-Ü][A-Za-zÀ-ü\-']+){0,3})\b",
+            RegexOptions.Compiled);
+
+        private static readonly Regex EanRegex = new(
+            @"\b(\d{8}|\d{13}|\d{14})\b",
+            RegexOptions.Compiled);
+
         /// <summary>
         /// Tries to find the first valid IBAN in text.
         /// </summary>
@@ -145,6 +169,175 @@ namespace tesseract_sharp.Core
             }
 
             return results;
+        }
+
+        /// <summary>
+        /// Finds French intra-community VAT numbers (FR…).
+        /// </summary>
+        public static IReadOnlyList<string> FindVatNumbers(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<string>();
+            foreach (Match match in VatRegex.Matches(text))
+            {
+                string normalized = NormalizeIban(match.Value); // reuse upper+strip spaces
+                if (normalized.Length == 13 && normalized.StartsWith("FR", StringComparison.Ordinal)
+                    && !results.Contains(normalized, StringComparer.Ordinal))
+                {
+                    results.Add(normalized);
+                }
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Tries to find the first French VAT number.
+        /// </summary>
+        public static bool TryFindVatNumber(string text, out string vat)
+        {
+            vat = string.Empty;
+            foreach (string candidate in FindVatNumbers(text))
+            {
+                vat = candidate;
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Finds BIC / SWIFT codes near banking context when possible.
+        /// </summary>
+        public static IReadOnlyList<string> FindBics(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<string>();
+            foreach (Match match in BicRegex.Matches(text))
+            {
+                string bic = match.Value.ToUpperInvariant();
+                if (bic.Length is not (8 or 11))
+                    continue;
+                // Avoid matching random uppercase words: require digit or known bank context nearby.
+                int index = match.Index;
+                string window = text.Substring(Math.Max(0, index - 24), Math.Min(text.Length - Math.Max(0, index - 24), 64));
+                bool bankingContext = window.Contains("BIC", StringComparison.OrdinalIgnoreCase)
+                    || window.Contains("SWIFT", StringComparison.OrdinalIgnoreCase)
+                    || window.Contains("IBAN", StringComparison.OrdinalIgnoreCase)
+                    || window.Contains("RIB", StringComparison.OrdinalIgnoreCase)
+                    || bic.Any(char.IsDigit);
+
+                if (!bankingContext)
+                    continue;
+
+                if (!results.Contains(bic, StringComparer.Ordinal))
+                    results.Add(bic);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Finds IBAN + optional BIC pairs from text.
+        /// </summary>
+        public static IReadOnlyList<(string Iban, string? Bic)> FindIbanBicPairs(string text)
+        {
+            IReadOnlyList<string> ibans = FindIbans(text);
+            IReadOnlyList<string> bics = FindBics(text);
+            string? bic = bics.Count > 0 ? bics[0] : null;
+            return ibans.Select(iban => (iban, bic)).ToList();
+        }
+
+        /// <summary>
+        /// Finds likely invoice numbers using FR/EN heuristics.
+        /// </summary>
+        public static IReadOnlyList<string> FindInvoiceNumbers(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<string>();
+            foreach (Match match in InvoiceNumberRegex.Matches(text))
+            {
+                string value = match.Groups[1].Value.Trim().ToUpperInvariant();
+                if (value.Length >= 5 && !results.Contains(value, StringComparer.Ordinal))
+                    results.Add(value);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Finds French license plates (AA-123-AA style).
+        /// </summary>
+        public static IReadOnlyList<string> FindLicensePlates(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<string>();
+            foreach (Match match in LicensePlateRegex.Matches(text))
+            {
+                string raw = match.Value.ToUpperInvariant().Replace(" ", string.Empty);
+                string normalized = raw.Contains('-')
+                    ? raw
+                    : $"{raw[..2]}-{raw[2..5]}-{raw[5..]}";
+                if (!results.Contains(normalized, StringComparer.Ordinal))
+                    results.Add(normalized);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Finds French postal addresses as (postal code, city) pairs.
+        /// </summary>
+        public static IReadOnlyList<(string PostalCode, string City)> FindPostalAddresses(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<(string, string)>();
+            foreach (Match match in PostalAddressRegex.Matches(text))
+            {
+                string cp = match.Groups[1].Value;
+                string city = match.Groups[2].Value.Trim();
+                if (!results.Contains((cp, city)))
+                    results.Add((cp, city));
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Finds long numeric codes that look like EAN-8/13/14 in OCR text (not a barcode decoder).
+        /// </summary>
+        public static IReadOnlyList<string> FindEanCodes(string text)
+        {
+            ArgumentNullException.ThrowIfNull(text);
+            var results = new List<string>();
+            foreach (Match match in EanRegex.Matches(text))
+            {
+                string digits = match.Value;
+                if (IsValidEanChecksum(digits) && !results.Contains(digits, StringComparer.Ordinal))
+                    results.Add(digits);
+            }
+
+            return results;
+        }
+
+        /// <summary>
+        /// Validates EAN-8 / EAN-13 / GTIN-14 checksum.
+        /// </summary>
+        public static bool IsValidEanChecksum(string digits)
+        {
+            if (digits.Length is not (8 or 13 or 14))
+                return false;
+
+            int sum = 0;
+            int parity = digits.Length % 2;
+            for (int i = 0; i < digits.Length - 1; i++)
+            {
+                int n = digits[i] - '0';
+                sum += ((i % 2) == parity) ? n * 3 : n;
+            }
+
+            int check = (10 - (sum % 10)) % 10;
+            return check == (digits[^1] - '0');
         }
 
         /// <summary>

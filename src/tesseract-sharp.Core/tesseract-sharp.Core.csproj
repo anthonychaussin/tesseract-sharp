@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFramework>net11.0</TargetFramework>
+		<TargetFrameworks>net8.0;net11.0</TargetFrameworks>
+		<TargetFramework></TargetFramework>
 		<RootNamespace>tesseract_sharp.Core</RootNamespace>
 		<AssemblyName>tesseract_sharp.Core</AssemblyName>
 		<ImplicitUsings>enable</ImplicitUsings>

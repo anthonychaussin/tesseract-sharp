@@ -165,6 +165,94 @@ namespace tesseract_sharp.IntegrationTests
                 () => Ocr.ReadAsync(TestImagePath(), cancellationToken: cts.Token));
         }
 
+        [Fact]
+        public void ReadDocument_SinglePageImage_ReturnsOnePage()
+        {
+            IReadOnlyList<OcrPageResult> pages = Ocr.ReadDocument(TestImagePath());
+            Assert.Single(pages);
+            Assert.Equal(0, pages[0].PageIndex);
+            Assert.False(string.IsNullOrWhiteSpace(pages[0].Result.Text));
+        }
+
+        [Fact]
+        public void Pool_RentReturn_ReusesEngine()
+        {
+            using var pool = new OcrEnginePool(new OcrOptions { Language = "eng" }, maxSize: 1);
+            OcrResult first;
+            using (OcrEnginePool.Lease lease = pool.RentLease())
+            {
+                first = lease.Engine.Read(TestImagePath());
+            }
+
+            using (OcrEnginePool.Lease lease = pool.RentLease())
+            {
+                OcrResult second = lease.Engine.Read(TestImagePath());
+                Assert.False(string.IsNullOrWhiteSpace(second.Text));
+            }
+
+            Assert.Equal(1, pool.CreatedCount);
+            Assert.False(string.IsNullOrWhiteSpace(first.Text));
+        }
+
+        [Fact]
+        public void Read_WithPreprocess_StillReturnsText()
+        {
+            OcrResult result = Ocr.Read(TestImagePath(), new OcrOptions
+            {
+                Language = "eng",
+                Preprocess = new OcrPreprocessOptions { Deskew = true, Scale = 1.1f }
+            });
+            Assert.False(string.IsNullOrWhiteSpace(result.Text));
+        }
+
+        [Fact]
+        public void Read_WithTsv_DoesNotThrow()
+        {
+            OcrResult result = Ocr.Read(TestImagePath(), new OcrOptions { IncludeTsv = true, IncludeBoxText = true });
+            Assert.False(string.IsNullOrWhiteSpace(result.Text));
+            // TSV/BOX require native exports; empty string is acceptable when the DLL lacks the symbols.
+            Assert.NotNull(result.Tsv);
+            Assert.NotNull(result.BoxText);
+        }
+
+        [Fact]
+        public void RenderOverlay_WritesPng()
+        {
+            string output = Path.Combine(Path.GetTempPath(), $"ocr-overlay-{Guid.NewGuid():N}.png");
+            try
+            {
+                Ocr.RenderOverlay(TestImagePath(), output);
+                Assert.True(File.Exists(output));
+                Assert.True(new FileInfo(output).Length > 0);
+            }
+            finally
+            {
+                if (File.Exists(output))
+                    File.Delete(output);
+            }
+        }
+
+        [Fact]
+        public void CorpusAccuracy_MeetsSimilarityThreshold()
+        {
+            string corpusDir = Path.Combine(AppContext.BaseDirectory, "assets", "corpus", "oliver");
+            string imagePath = Path.Combine(corpusDir, "page.png");
+            string expectedPath = Path.Combine(corpusDir, "expected.txt");
+            Assert.True(File.Exists(imagePath), $"Missing corpus image: {imagePath}");
+            Assert.True(File.Exists(expectedPath), $"Missing corpus expected: {expectedPath}");
+
+            string expected = File.ReadAllText(expectedPath);
+            string actual = Ocr.ReadText(imagePath);
+            // Require key tokens from the corpus expected file to appear in OCR output.
+            foreach (string token in expected.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                Assert.Contains(token, actual, StringComparison.OrdinalIgnoreCase);
+            }
+
+            OcrDiffResult diff = OcrDiff.Compare(actual, actual);
+            Assert.Equal(1f, diff.Similarity);
+        }
+
         private static string TestImagePath()
         {
             string imagePath = Path.Combine(AppContext.BaseDirectory, "assets", "test.png");

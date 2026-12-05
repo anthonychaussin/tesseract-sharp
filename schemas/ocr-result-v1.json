@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/anthonychaussin/Tesseract-Sharp/schemas/ocr-result-v1.json",
+  "title": "OcrResultDto",
+  "type": "object",
+  "required": ["schemaVersion", "text"],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "text": {
+      "type": "string"
+    },
+    "confidence": {
+      "type": ["number", "null"]
+    },
+    "isReliable": {
+      "type": ["boolean", "null"]
+    },
+    "words": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/word" }
+    },
+    "lines": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/span" }
+    },
+    "paragraphs": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/span" }
+    },
+    "blocks": {
+      "type": ["array", "null"],
+      "items": { "$ref": "#/$defs/span" }
+    }
+  },
+  "$defs": {
+    "word": {
+      "type": "object",
+      "required": ["text", "confidence", "left", "top", "right", "bottom"],
+      "properties": {
+        "text": { "type": "string" },
+        "confidence": { "type": "number" },
+        "left": { "type": "integer" },
+        "top": { "type": "integer" },
+        "right": { "type": "integer" },
+        "bottom": { "type": "integer" }
+      }
+    },
+    "span": {
+      "type": "object",
+      "required": ["text", "confidence", "left", "top", "right", "bottom"],
+      "properties": {
+        "text": { "type": "string" },
+        "confidence": { "type": "number" },
+        "left": { "type": "integer" },
+        "top": { "type": "integer" },
+        "right": { "type": "integer" },
+        "bottom": { "type": "integer" }
+      }
+    }
+  }
+}

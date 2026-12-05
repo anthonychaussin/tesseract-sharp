@@ -1,4 +1,4 @@
-﻿namespace tesseract_sharp.Core
+namespace tesseract_sharp.Core
 {
     /// <summary>
     /// Options that control OCR execution.
@@ -8,88 +8,134 @@
         /// <summary>
         /// Tesseract language code (default: eng).
         /// </summary>
-        public string Language { get; init; } = "eng";
+        public string Language { get; set; } = "eng";
 
         /// <summary>
         /// Optional tessdata directory. If null, packaged data is used.
         /// </summary>
-        public string? TessdataPath { get; init; }
+        public string? TessdataPath { get; set; }
 
         /// <summary>
         /// Page segmentation mode.
         /// </summary>
-        public PageSegMode PageSegMode { get; init; } = PageSegMode.Auto;
+        public PageSegMode PageSegMode { get; set; } = PageSegMode.Auto;
 
         /// <summary>
         /// Engine mode selection.
         /// </summary>
-        public EngineMode EngineMode { get; init; } = EngineMode.Default;
+        public EngineMode EngineMode { get; set; } = EngineMode.Default;
 
         /// <summary>
         /// Allow downloading missing tessdata files from the official repository.
         /// </summary>
-        public bool AllowDownload { get; init; } = true;
+        public bool AllowDownload { get; set; } = true;
 
         /// <summary>
         /// Recognize multi-column pages (e.g. newspapers) column by column.
         /// Maps to Tesseract <c>textord_auto_columns</c> (5.5.5+).
         /// </summary>
-        public bool AutoColumns { get; init; }
+        public bool AutoColumns { get; set; }
 
         /// <summary>
         /// Estimate bold / italic / underline for LSTM words and populate
         /// <see cref="OcrResult.Words"/>. Maps to <c>lstm_font_attributes</c> (5.5.5+).
         /// </summary>
-        public bool EstimateFontAttributes { get; init; }
+        public bool EstimateFontAttributes { get; set; }
 
         /// <summary>
         /// Collect per-word text, confidence and bounding boxes in
         /// <see cref="OcrResult.Words"/>. Implied when
         /// <see cref="EstimateFontAttributes"/> is enabled.
         /// </summary>
-        public bool IncludeWords { get; init; }
+        public bool IncludeWords { get; set; }
 
         /// <summary>
         /// Collect per-line layout in <see cref="OcrResult.Lines"/>.
         /// </summary>
-        public bool IncludeLines { get; init; }
+        public bool IncludeLines { get; set; }
 
         /// <summary>
         /// Collect per-paragraph layout in <see cref="OcrResult.Paragraphs"/>.
         /// </summary>
-        public bool IncludeParagraphs { get; init; }
+        public bool IncludeParagraphs { get; set; }
 
         /// <summary>
         /// Collect per-block layout in <see cref="OcrResult.Blocks"/>.
         /// </summary>
-        public bool IncludeBlocks { get; init; }
+        public bool IncludeBlocks { get; set; }
 
         /// <summary>
         /// Also return hOCR markup in <see cref="OcrResult.Hocr"/>.
         /// Useful with <see cref="EstimateFontAttributes"/> for rich output.
         /// </summary>
-        public bool IncludeHocr { get; init; }
+        public bool IncludeHocr { get; set; }
 
         /// <summary>
         /// Also return ALTO XML in <see cref="OcrResult.Alto"/>.
         /// </summary>
-        public bool IncludeAlto { get; init; }
+        public bool IncludeAlto { get; set; }
 
         /// <summary>
         /// Also return PAGE XML in <see cref="OcrResult.PageXml"/>.
         /// </summary>
-        public bool IncludePageXml { get; init; }
+        public bool IncludePageXml { get; set; }
+
+        /// <summary>
+        /// Also return TSV text in <see cref="OcrResult.Tsv"/>.
+        /// </summary>
+        public bool IncludeTsv { get; set; }
+
+        /// <summary>
+        /// Also return BOX text in <see cref="OcrResult.BoxText"/>.
+        /// </summary>
+        public bool IncludeBoxText { get; set; }
+
+        /// <summary>
+        /// Also return LSTM BOX text in <see cref="OcrResult.LstmBoxText"/>.
+        /// </summary>
+        public bool IncludeLstmBoxText { get; set; }
 
         /// <summary>
         /// Optional region of interest applied after loading the image.
         /// </summary>
-        public OcrRect? Region { get; init; }
+        public OcrRect? Region { get; set; }
 
         /// <summary>
         /// Extra Tesseract variables applied after engine init
         /// (e.g. <c>tessedit_char_whitelist</c>).
         /// </summary>
-        public IReadOnlyDictionary<string, string>? Variables { get; init; }
+        public IReadOnlyDictionary<string, string>? Variables { get; set; }
+
+        /// <summary>
+        /// Optional Leptonica preprocessing before recognition.
+        /// </summary>
+        public OcrPreprocessOptions? Preprocess { get; set; }
+
+        /// <summary>
+        /// Minimum per-word confidence (0-100). Words below this are listed in
+        /// <see cref="OcrResult.LowConfidenceWords"/>.
+        /// </summary>
+        public float? MinWordConfidence { get; set; }
+
+        /// <summary>
+        /// Minimum mean page confidence (0-100). Below this, <see cref="OcrResult.IsReliable"/> is false.
+        /// </summary>
+        public float? MinMeanConfidence { get; set; }
+
+        /// <summary>
+        /// When true, words under <see cref="MinWordConfidence"/> are dropped from reconstructed text.
+        /// </summary>
+        public bool DropLowConfidenceWords { get; set; }
+
+        /// <summary>
+        /// Apply <see cref="OcrTextCorrector"/> after recognition.
+        /// </summary>
+        public bool ApplyTextCorrection { get; set; }
+
+        /// <summary>
+        /// Detect script/language via OSD and re-run recognition with the detected language when possible.
+        /// </summary>
+        public bool AutoLanguage { get; set; }
 
         /// <summary>
         /// Returns a shallow copy with selected properties overridden.
@@ -102,12 +148,17 @@
             bool? includeHocr = null,
             bool? includeAlto = null,
             bool? includePageXml = null,
+            bool? includeTsv = null,
+            bool? includeBoxText = null,
             OcrRect? region = null,
-            bool clearRegion = false)
+            bool clearRegion = false,
+            string? language = null,
+            OcrPreprocessOptions? preprocess = null,
+            bool? applyTextCorrection = null)
         {
             return new OcrOptions
             {
-                Language = Language,
+                Language = language ?? Language,
                 TessdataPath = TessdataPath,
                 PageSegMode = PageSegMode,
                 EngineMode = EngineMode,
@@ -121,8 +172,17 @@
                 IncludeHocr = includeHocr ?? IncludeHocr,
                 IncludeAlto = includeAlto ?? IncludeAlto,
                 IncludePageXml = includePageXml ?? IncludePageXml,
+                IncludeTsv = includeTsv ?? IncludeTsv,
+                IncludeBoxText = includeBoxText ?? IncludeBoxText,
+                IncludeLstmBoxText = IncludeLstmBoxText,
                 Region = clearRegion ? null : (region ?? Region),
-                Variables = Variables
+                Variables = Variables,
+                Preprocess = preprocess ?? Preprocess,
+                MinWordConfidence = MinWordConfidence,
+                MinMeanConfidence = MinMeanConfidence,
+                DropLowConfidenceWords = DropLowConfidenceWords,
+                ApplyTextCorrection = applyTextCorrection ?? ApplyTextCorrection,
+                AutoLanguage = AutoLanguage
             };
         }
     }

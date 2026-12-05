@@ -3,10 +3,11 @@ set -euo pipefail
 
 ROOT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OUT_DIR="${1:-$ROOT_DIR/native/artifacts/linux-x64}"
+RID="$(basename "$OUT_DIR")"
 TESSERACT_REF="${TESSERACT_REF:-5.5.5}"
 LEPTONICA_VERSION="${LEPTONICA_VERSION:-1.87.0}"
 
-BUILD_ROOT="$ROOT_DIR/native/_build/linux-x64"
+BUILD_ROOT="$ROOT_DIR/native/_build/$RID"
 SRC_DIR="$BUILD_ROOT/src"
 INSTALL_DIR="$BUILD_ROOT/install"
 

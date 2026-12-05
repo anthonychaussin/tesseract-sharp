@@ -50,12 +50,19 @@ function Assert-LastExitCode
 }
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$buildRoot = Join-Path $repoRoot 'native\_build\win-x64'
+$OutDirFull = [System.IO.Path]::GetFullPath($OutDir)
+$rid = Split-Path $OutDirFull -Leaf
+if ([string]::IsNullOrWhiteSpace($rid)) { $rid = 'win-x64' }
+
+$triplet = if ($rid -match 'arm64') { 'arm64-windows' } else { 'x64-windows' }
+
+$buildRoot = Join-Path $repoRoot "native\_build\$rid"
 $srcDir = Join-Path $buildRoot 'src'
 $installDir = Join-Path $buildRoot 'install'
 $vcpkgRoot = Join-Path $buildRoot 'vcpkg'
 
-New-Item -ItemType Directory -Force -Path $srcDir, $installDir, $OutDir | Out-Null
+New-Item -ItemType Directory -Force -Path $srcDir, $installDir, $OutDirFull | Out-Null
+$OutDir = $OutDirFull
 
 if (-not (Test-Path $vcpkgRoot))
 {
@@ -68,13 +75,13 @@ Write-Step "Bootstrapping vcpkg"
 Assert-LastExitCode "vcpkg bootstrap"
 
 $deps = @('zlib', 'libpng', 'libjpeg-turbo', 'tiff', 'giflib', 'libwebp', 'openjpeg', 'leptonica')
-Write-Step "Installing vcpkg dependencies: $($deps -join ', ')"
+Write-Step "Installing vcpkg dependencies ($triplet): $($deps -join ', ')"
 $env:VCPKG_BUILD_TYPE = 'release'
-& "$vcpkgRoot\vcpkg.exe" install @deps --triplet x64-windows --clean-after-build
+& "$vcpkgRoot\vcpkg.exe" install @deps --triplet $triplet --clean-after-build
 Assert-LastExitCode "vcpkg install"
 
 $toolchain = Join-Path $vcpkgRoot 'scripts\buildsystems\vcpkg.cmake'
-$vcpkgInstall = Join-Path $vcpkgRoot 'installed\x64-windows'
+$vcpkgInstall = Join-Path $vcpkgRoot "installed\$triplet"
 $vcpkgBin = Join-Path $vcpkgInstall 'bin'
 
 Set-Location $srcDir
@@ -100,10 +107,11 @@ else
 
 $tessBuild = Join-Path $buildRoot 'tesseract'
 
+$cmakeArch = if ($triplet -eq 'arm64-windows') { 'ARM64' } else { 'x64' }
 $tessCmakeArgs = @(
     '-S', 'tesseract',
     '-B', $tessBuild,
-    '-A', 'x64',
+    '-A', $cmakeArch,
     '-DCMAKE_BUILD_TYPE=Release',
     "-DCMAKE_TOOLCHAIN_FILE=$toolchain",
     "-DCMAKE_INSTALL_PREFIX=$installDir",

@@ -1,5 +1,7 @@
-﻿using tesseract_sharp.Loader;
+﻿using System.Text;
+using System.Text.RegularExpressions;
 using tesseract_sharp.Interop;
+using tesseract_sharp.Loader;
 
 namespace tesseract_sharp
 {
@@ -7,10 +9,13 @@ namespace tesseract_sharp
     /// Default OCR engine implementation backed by Tesseract.
     /// </summary>
     /// <remarks>
-    /// Instances are not thread-safe. Create one engine per concurrent worker.
+    /// Instances are not thread-safe. Create one engine per concurrent worker, or rent from <see cref="OcrEnginePool"/>.
     /// </remarks>
     public sealed class OcrEngine : IOcrEngine
     {
+        private static readonly Regex OsdScriptRegex = new(@"Script:\s*(\S+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex OsdOrientRegex = new(@"Orientation in degrees:\s*(\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
         private readonly OcrOptions _options;
         private IntPtr _apiHandle;
         private bool _disposed;
@@ -18,8 +23,6 @@ namespace tesseract_sharp
         /// <summary>
         /// Creates a new OCR engine with the specified options.
         /// </summary>
-        /// <param name="options">OCR configuration options.</param>
-        /// <exception cref="OcrException">Thrown when the native engine cannot be initialized.</exception>
         public OcrEngine(OcrOptions options)
         {
             ArgumentNullException.ThrowIfNull(options);
@@ -31,20 +34,9 @@ namespace tesseract_sharp
             if (_apiHandle == IntPtr.Zero)
                 throw new OcrException("Failed to create the native Tesseract instance.");
 
-            string language = string.IsNullOrWhiteSpace(options.Language) ? "eng" : options.Language;
-            string tessdataPath = TessdataLocator.ResolveTessdataPath(options.TessdataPath, language, options.AllowDownload);
-
             try
             {
-                int initResult = options.EngineMode == EngineMode.Default
-                    ? NativeMethods.TessBaseApiInit3(_apiHandle, tessdataPath, language)
-                    : NativeMethods.TessBaseApiInit2(_apiHandle, tessdataPath, language, (int)options.EngineMode);
-
-                if (initResult != 0)
-                    throw new OcrException($"Tesseract initialization failed for language '{language}'.");
-
-                NativeMethods.TessBaseApiSetPageSegMode(_apiHandle, (int)options.PageSegMode);
-                ApplyEngineVariables();
+                InitLanguage(options.Language);
             }
             catch
             {
@@ -54,39 +46,48 @@ namespace tesseract_sharp
             }
         }
 
-        /// <inheritdoc />
-        public OcrResult Read(string imagePath)
+        /// <summary>
+        /// Options used to construct this engine.
+        /// </summary>
+        public OcrOptions Options => _options;
+
+        /// <summary>
+        /// Clears recognition results and the adaptive classifier so the engine can be reused.
+        /// </summary>
+        public void ResetForReuse()
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            NativeMethods.TessBaseApiClear(_apiHandle);
+            NativeMethods.TessBaseApiClearAdaptiveClassifier(_apiHandle);
+        }
 
-            if (string.IsNullOrWhiteSpace(imagePath))
-                throw new ArgumentException("Image path is required.", nameof(imagePath));
+        /// <inheritdoc />
+        public OcrResult Read(string imagePath)
+            => Read(imagePath, progress: null, cancellationToken: default);
 
-            if (!File.Exists(imagePath))
-                throw new FileNotFoundException("Image file not found.", imagePath);
-
-            IntPtr pix = NativeMethods.PixRead(imagePath);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
-            return ReadInternal(pix, _options.Region);
+        /// <summary>
+        /// Reads an image file with optional progress and cancellation.
+        /// </summary>
+        public OcrResult Read(string imagePath, IProgress<OcrProgress>? progress, CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            IntPtr pix = LoadPixFromPath(imagePath);
+            return ReadInternal(pix, _options.Region, progress, cancellationToken, page: 0, destroyPix: true);
         }
 
         /// <inheritdoc />
         public OcrResult Read(Stream imageStream)
+            => Read(imageStream, progress: null, cancellationToken: default);
+
+        /// <summary>
+        /// Reads an image stream with optional progress and cancellation.
+        /// </summary>
+        public OcrResult Read(Stream imageStream, IProgress<OcrProgress>? progress, CancellationToken cancellationToken = default)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             ArgumentNullException.ThrowIfNull(imageStream);
-
-            byte[] buffer = ReadAllBytes(imageStream);
-            if (buffer.Length == 0)
-                throw new OcrException("Image stream is empty.");
-
-            IntPtr pix = NativeMethods.PixReadMem(buffer, (nuint)buffer.Length);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
-            return ReadInternal(pix, _options.Region);
+            IntPtr pix = LoadPixFromStream(imageStream);
+            return ReadInternal(pix, _options.Region, progress, cancellationToken, page: 0, destroyPix: true);
         }
 
         /// <summary>
@@ -95,18 +96,8 @@ namespace tesseract_sharp
         public OcrResult ReadRegion(string imagePath, OcrRect region)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-
-            if (string.IsNullOrWhiteSpace(imagePath))
-                throw new ArgumentException("Image path is required.", nameof(imagePath));
-
-            if (!File.Exists(imagePath))
-                throw new FileNotFoundException("Image file not found.", imagePath);
-
-            IntPtr pix = NativeMethods.PixRead(imagePath);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
-            return ReadInternal(pix, region);
+            IntPtr pix = LoadPixFromPath(imagePath);
+            return ReadInternal(pix, region, null, default, 0, destroyPix: true);
         }
 
         /// <summary>
@@ -116,57 +107,212 @@ namespace tesseract_sharp
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             ArgumentNullException.ThrowIfNull(imageStream);
+            IntPtr pix = LoadPixFromStream(imageStream);
+            return ReadInternal(pix, region, null, default, 0, destroyPix: true);
+        }
 
-            byte[] buffer = ReadAllBytes(imageStream);
-            if (buffer.Length == 0)
-                throw new OcrException("Image stream is empty.");
+        /// <summary>
+        /// Reads all pages from a multipage TIFF (or a single-page image).
+        /// </summary>
+        public IReadOnlyList<OcrPageResult> ReadDocument(
+            string path,
+            IProgress<OcrProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (string.IsNullOrWhiteSpace(path))
+                throw new ArgumentException("Document path is required.", nameof(path));
+            if (!File.Exists(path))
+                throw new FileNotFoundException("Document file not found.", path);
 
-            IntPtr pix = NativeMethods.PixReadMem(buffer, (nuint)buffer.Length);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
+            cancellationToken.ThrowIfCancellationRequested();
 
-            return ReadInternal(pix, region);
+            // Prefer multipage TIFF when Leptonica exports are available; otherwise single image.
+            if (TryReadMultipageTiff(path, progress, cancellationToken, out IReadOnlyList<OcrPageResult>? multipage)
+                && multipage is not null)
+            {
+                return multipage;
+            }
+
+            if (TryReadTiffPages(path, progress, cancellationToken, out IReadOnlyList<OcrPageResult>? tiffPages)
+                && tiffPages is not null
+                && tiffPages.Count > 0)
+            {
+                return tiffPages;
+            }
+
+            // Single-page / non-TIFF image (including image-only formats Leptonica opens).
+            // Image-only PDFs are not rendered by Leptonica — convert to TIFF/PNG or use Batch.
+            OcrResult single = Read(path, progress, cancellationToken);
+            return [new OcrPageResult { PageIndex = 0, Result = single }];
+        }
+
+        private bool TryReadMultipageTiff(
+            string path,
+            IProgress<OcrProgress>? progress,
+            CancellationToken cancellationToken,
+            out IReadOnlyList<OcrPageResult>? pages)
+        {
+            pages = null;
+            IntPtr pixa;
+            try
+            {
+                pixa = NativeMethods.PixReadMultipageTiff(path);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return false;
+            }
+
+            if (pixa == IntPtr.Zero)
+                return false;
+
+            try
+            {
+                int count = NativeMethods.PixaGetCount(pixa);
+                if (count <= 0)
+                    return false;
+
+                var results = new List<OcrPageResult>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    IntPtr pix = NativeMethods.PixaGetPix(pixa, i, NativeMethods.L_CLONE);
+                    if (pix == IntPtr.Zero)
+                        throw new OcrException($"Failed to read TIFF page {i}.");
+
+                    OcrResult result = ReadInternal(pix, _options.Region, progress, cancellationToken, page: i, destroyPix: true);
+                    results.Add(new OcrPageResult { PageIndex = i, Result = result });
+                }
+
+                pages = results;
+                return true;
+            }
+            finally
+            {
+                IntPtr pixaRef = pixa;
+                NativeMethods.PixaDestroy(ref pixaRef);
+            }
+        }
+
+        private bool TryReadTiffPages(
+            string path,
+            IProgress<OcrProgress>? progress,
+            CancellationToken cancellationToken,
+            out IReadOnlyList<OcrPageResult>? pages)
+        {
+            pages = null;
+            var results = new List<OcrPageResult>();
+            try
+            {
+                for (int i = 0; i < 512; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    IntPtr pix = NativeMethods.PixReadTiff(path, i);
+                    if (pix == IntPtr.Zero)
+                        break;
+
+                    OcrResult result = ReadInternal(pix, _options.Region, progress, cancellationToken, page: i, destroyPix: true);
+                    results.Add(new OcrPageResult { PageIndex = i, Result = result });
+                }
+            }
+            catch (EntryPointNotFoundException)
+            {
+                return false;
+            }
+
+            if (results.Count == 0)
+                return false;
+
+            pages = results;
+            return true;
+        }
+
+        /// <summary>
+        /// Detects orientation / script / language hints via OSD.
+        /// </summary>
+        public OcrLanguageDetection DetectLanguage(string imagePath)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            IntPtr pix = LoadPixFromPath(imagePath);
+            try
+            {
+                return DetectLanguageInternal(pix);
+            }
+            finally
+            {
+                IntPtr pixRef = pix;
+                NativeMethods.PixDestroy(ref pixRef);
+            }
+        }
+
+        /// <summary>
+        /// Detects orientation / script / language hints via OSD.
+        /// </summary>
+        public OcrLanguageDetection DetectLanguage(Stream imageStream)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ArgumentNullException.ThrowIfNull(imageStream);
+            IntPtr pix = LoadPixFromStream(imageStream);
+            try
+            {
+                return DetectLanguageInternal(pix);
+            }
+            finally
+            {
+                IntPtr pixRef = pix;
+                NativeMethods.PixDestroy(ref pixRef);
+            }
         }
 
         /// <inheritdoc />
         public Task<OcrResult> ReadAsync(string imagePath, CancellationToken cancellationToken = default)
+            => ReadAsync(imagePath, progress: null, cancellationToken);
+
+        /// <summary>
+        /// Asynchronously reads an image file with progress support.
+        /// </summary>
+        public Task<OcrResult> ReadAsync(string imagePath, IProgress<OcrProgress>? progress, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.Run(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                return Read(imagePath);
-            }, cancellationToken);
+            return Task.Run(() => Read(imagePath, progress, cancellationToken), cancellationToken);
         }
 
         /// <inheritdoc />
         public Task<OcrResult> ReadAsync(Stream imageStream, CancellationToken cancellationToken = default)
+            => ReadAsync(imageStream, progress: null, cancellationToken);
+
+        /// <summary>
+        /// Asynchronously reads an image stream with progress support.
+        /// </summary>
+        public Task<OcrResult> ReadAsync(Stream imageStream, IProgress<OcrProgress>? progress, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Buffer stream on the calling thread so the background task owns the bytes.
             byte[] buffer = ReadAllBytes(imageStream);
             return Task.Run(() =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 using var ms = new MemoryStream(buffer, writable: false);
-                return Read(ms);
+                return Read(ms, progress, cancellationToken);
             }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Asynchronously reads a multipage document.
+        /// </summary>
+        public Task<IReadOnlyList<OcrPageResult>> ReadDocumentAsync(
+            string path,
+            IProgress<OcrProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.Run(() => ReadDocument(path, progress, cancellationToken), cancellationToken);
         }
 
         /// <inheritdoc />
         public OcrTable ReadTable(string imagePath)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-
-            if (string.IsNullOrWhiteSpace(imagePath))
-                throw new ArgumentException("Image path is required.", nameof(imagePath));
-            if (!File.Exists(imagePath))
-                throw new FileNotFoundException("Image file not found.", imagePath);
-
-            IntPtr pix = NativeMethods.PixRead(imagePath);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
+            IntPtr pix = LoadPixFromPath(imagePath);
             return ReadTableInternal(pix);
         }
 
@@ -175,23 +321,13 @@ namespace tesseract_sharp
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             ArgumentNullException.ThrowIfNull(imageStream);
-
-            byte[] buffer = ReadAllBytes(imageStream);
-            if (buffer.Length == 0)
-                throw new OcrException("Image stream is empty.");
-
-            IntPtr pix = NativeMethods.PixReadMem(buffer, (nuint)buffer.Length);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
+            IntPtr pix = LoadPixFromStream(imageStream);
             return ReadTableInternal(pix);
         }
 
         /// <summary>
         /// Writes a searchable PDF for the given image using the native PDF renderer.
         /// </summary>
-        /// <param name="imagePath">Input image path.</param>
-        /// <param name="pdfPath">Output PDF path (with or without <c>.pdf</c>).</param>
         public void WriteSearchablePdf(string imagePath, string pdfPath)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -228,7 +364,7 @@ namespace tesseract_sharp
         /// </summary>
         public void WriteAlto(string imagePath, string outputPath)
         {
-            OcrResult result = ReadWithExport(imagePath, includeAlto: true, includePageXml: false);
+            OcrResult result = Read(imagePath, _options.With(includeAlto: true), null, default);
             File.WriteAllText(outputPath, result.Alto ?? string.Empty);
         }
 
@@ -237,28 +373,70 @@ namespace tesseract_sharp
         /// </summary>
         public void WritePageXml(string imagePath, string outputPath)
         {
-            OcrResult result = ReadWithExport(imagePath, includeAlto: false, includePageXml: true);
+            OcrResult result = Read(imagePath, _options.With(includePageXml: true), null, default);
             File.WriteAllText(outputPath, result.PageXml ?? string.Empty);
+        }
+
+        /// <summary>
+        /// Writes TSV for the given image to a file.
+        /// </summary>
+        public void WriteTsv(string imagePath, string outputPath)
+        {
+            OcrResult result = Read(imagePath, _options.With(includeTsv: true), null, default);
+            File.WriteAllText(outputPath, result.Tsv ?? string.Empty);
+        }
+
+        /// <summary>
+        /// Writes BOX text for the given image to a file.
+        /// </summary>
+        public void WriteBox(string imagePath, string outputPath)
+        {
+            OcrResult result = Read(imagePath, _options.With(includeBoxText: true), null, default);
+            File.WriteAllText(outputPath, result.BoxText ?? string.Empty);
+        }
+
+        private OcrResult Read(string imagePath, OcrOptions optionsOverride, IProgress<OcrProgress>? progress, CancellationToken cancellationToken)
+        {
+            // Temporary override of include flags without re-init when only export flags differ.
+            IntPtr pix = LoadPixFromPath(imagePath);
+            OcrOptions previous = _options;
+            // We cannot swap readonly _options; use ReadInternal with flag overrides via local options parameter.
+            return ReadInternal(pix, optionsOverride.Region ?? _options.Region, progress, cancellationToken, 0, true, optionsOverride);
+        }
+
+        private void InitLanguage(string language)
+        {
+            string lang = string.IsNullOrWhiteSpace(language) ? "eng" : language;
+            string tessdataPath = TessdataLocator.ResolveTessdataPath(_options.TessdataPath, lang, _options.AllowDownload);
+
+            int initResult = _options.EngineMode == EngineMode.Default
+                ? NativeMethods.TessBaseApiInit3(_apiHandle, tessdataPath, lang)
+                : NativeMethods.TessBaseApiInit2(_apiHandle, tessdataPath, lang, (int)_options.EngineMode);
+
+            if (initResult != 0)
+                throw new OcrException($"Tesseract initialization failed for language '{lang}'.");
+
+            NativeMethods.TessBaseApiSetPageSegMode(_apiHandle, (int)_options.PageSegMode);
+            ApplyEngineVariables();
         }
 
         private OcrTable ReadTableInternal(IntPtr pix)
         {
             try
             {
-                NativeMethods.TessBaseApiSetImage2(_apiHandle, pix);
-                ApplyRegion(_options.Region);
-
-                IntPtr textPtr = NativeMethods.TessBaseApiGetUtf8Text(_apiHandle);
-                if (textPtr == IntPtr.Zero)
-                    throw new OcrException("Tesseract returned no text.");
-
+                IntPtr prepared = ImagePreprocessor.Apply(pix, _options.Preprocess);
                 try
                 {
-                    return OcrTableBuilder.Build(CollectWords());
+                    RecognizePix(prepared, _options.Region, null, default, 0);
+                    return OcrTableBuilder.Build(CollectWords(_options));
                 }
                 finally
                 {
-                    NativeMethods.TessDeleteText(textPtr);
+                    if (prepared != pix && prepared != IntPtr.Zero)
+                    {
+                        IntPtr prep = prepared;
+                        NativeMethods.PixDestroy(ref prep);
+                    }
                 }
             }
             finally
@@ -268,59 +446,242 @@ namespace tesseract_sharp
             }
         }
 
-        private OcrResult ReadWithExport(string imagePath, bool includeAlto, bool includePageXml)
+        private OcrLanguageDetection DetectLanguageInternal(IntPtr pix)
         {
-            // When export flags are already set, a normal Read is enough.
-            if ((!includeAlto || _options.IncludeAlto) && (!includePageXml || _options.IncludePageXml))
-                return Read(imagePath);
-
-            // Engine options are immutable; re-recognize and fetch export strings directly.
-            if (string.IsNullOrWhiteSpace(imagePath))
-                throw new ArgumentException("Image path is required.", nameof(imagePath));
-            if (!File.Exists(imagePath))
-                throw new FileNotFoundException("Image file not found.", imagePath);
-
-            IntPtr pix = NativeMethods.PixRead(imagePath);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-
+            int previousMode = (int)_options.PageSegMode;
+            NativeMethods.TessBaseApiSetPageSegMode(_apiHandle, (int)PageSegMode.OsdOnly);
             try
             {
-                NativeMethods.TessBaseApiSetImage2(_apiHandle, pix);
-                ApplyRegion(_options.Region);
-
-                IntPtr textPtr = NativeMethods.TessBaseApiGetUtf8Text(_apiHandle);
-                if (textPtr == IntPtr.Zero)
-                    throw new OcrException("Tesseract returned no text.");
-
+                IntPtr prepared = ImagePreprocessor.Apply(pix, _options.Preprocess);
                 try
                 {
-                    string text = NativeMethods.PtrToUtf8String(textPtr);
-                    float confidence = NativeMethods.TessBaseApiMeanTextConf(_apiHandle);
-                    return new OcrResult
+                    NativeMethods.TessBaseApiSetImage2(_apiHandle, prepared);
+
+                    string? script = null;
+                    int? orientation = null;
+                    if (NativeMethods.TessBaseApiDetectOrientationScript(
+                            _apiHandle,
+                            out int orientDeg,
+                            out _,
+                            out IntPtr scriptPtr,
+                            out _))
                     {
-                        Text = text,
-                        Confidence = confidence,
-                        Alto = includeAlto ? ReadAlto() : null,
-                        PageXml = includePageXml ? ReadPageXml() : null
+                        orientation = orientDeg;
+                        if (scriptPtr != IntPtr.Zero)
+                            script = NativeMethods.PtrToUtf8String(scriptPtr);
+                    }
+
+                    IntPtr textPtr = NativeMethods.TessBaseApiGetUtf8Text(_apiHandle);
+                    string raw = string.Empty;
+                    if (textPtr != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            raw = NativeMethods.PtrToUtf8String(textPtr);
+                        }
+                        finally
+                        {
+                            NativeMethods.TessDeleteText(textPtr);
+                        }
+                    }
+
+                    if (script is null)
+                    {
+                        Match scriptMatch = OsdScriptRegex.Match(raw);
+                        if (scriptMatch.Success)
+                            script = scriptMatch.Groups[1].Value;
+                    }
+
+                    if (orientation is null)
+                    {
+                        Match orientMatch = OsdOrientRegex.Match(raw);
+                        if (orientMatch.Success && int.TryParse(orientMatch.Groups[1].Value, out int deg))
+                            orientation = deg;
+                    }
+
+                    string? language = MapScriptToLanguage(script);
+                    return new OcrLanguageDetection
+                    {
+                        Language = language,
+                        Script = script,
+                        OrientationDegrees = orientation,
+                        RawOsd = raw
                     };
                 }
                 finally
                 {
-                    NativeMethods.TessDeleteText(textPtr);
+                    if (prepared != pix && prepared != IntPtr.Zero)
+                    {
+                        IntPtr prep = prepared;
+                        NativeMethods.PixDestroy(ref prep);
+                    }
                 }
             }
             finally
             {
-                IntPtr pixRef = pix;
-                NativeMethods.PixDestroy(ref pixRef);
+                NativeMethods.TessBaseApiSetPageSegMode(_apiHandle, previousMode);
+            }
+        }
+
+        private OcrResult ReadInternal(
+            IntPtr pix,
+            OcrRect? region,
+            IProgress<OcrProgress>? progress,
+            CancellationToken cancellationToken,
+            int page,
+            bool destroyPix,
+            OcrOptions? optionsOverride = null)
+        {
+            OcrOptions options = optionsOverride ?? _options;
+            try
+            {
+                if (options.AutoLanguage)
+                {
+                    OcrLanguageDetection detection = DetectLanguageInternal(pix);
+                    if (!string.IsNullOrWhiteSpace(detection.Language)
+                        && !string.Equals(detection.Language, options.Language, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Re-init is heavy; only switch when detection differs.
+                        NativeMethods.TessBaseApiDelete(_apiHandle);
+                        _apiHandle = NativeMethods.TessBaseApiCreate();
+                        InitLanguage(detection.Language!);
+                    }
+                }
+
+                IntPtr prepared = ImagePreprocessor.Apply(pix, options.Preprocess);
+                try
+                {
+                    RecognizePix(prepared, region, progress, cancellationToken, page);
+                    return BuildResult(options);
+                }
+                finally
+                {
+                    if (prepared != pix && prepared != IntPtr.Zero)
+                    {
+                        IntPtr prep = prepared;
+                        NativeMethods.PixDestroy(ref prep);
+                    }
+                }
+            }
+            finally
+            {
+                if (destroyPix && pix != IntPtr.Zero)
+                {
+                    IntPtr pixRef = pix;
+                    NativeMethods.PixDestroy(ref pixRef);
+                }
+            }
+        }
+
+        private void RecognizePix(
+            IntPtr pix,
+            OcrRect? region,
+            IProgress<OcrProgress>? progress,
+            CancellationToken cancellationToken,
+            int page)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            NativeMethods.TessBaseApiSetImage2(_apiHandle, pix);
+            ApplyRegion(region);
+
+            if (progress is null && cancellationToken == CancellationToken.None)
+            {
+                int rc = NativeMethods.TessBaseApiRecognize(_apiHandle, IntPtr.Zero);
+                if (rc != 0)
+                    throw new OcrException("Tesseract recognition failed.");
+                return;
+            }
+
+            RecognitionMonitor? monitor = null;
+            try
+            {
+                monitor = new RecognitionMonitor(cancellationToken, progress, page);
+                monitor.Activate();
+                int result = NativeMethods.TessBaseApiRecognize(_apiHandle, monitor.Handle);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (result != 0)
+                    throw new OcrException("Tesseract recognition failed or was cancelled.");
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // TessMonitor* exports missing — cooperative cancel only at call boundaries.
+                cancellationToken.ThrowIfCancellationRequested();
+                int rc = NativeMethods.TessBaseApiRecognize(_apiHandle, IntPtr.Zero);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (rc != 0)
+                    throw new OcrException("Tesseract recognition failed.");
+                progress?.Report(new OcrProgress { Percent = 100, Page = page, Message = "complete" });
+            }
+            finally
+            {
+                monitor?.Dispose();
+            }
+        }
+
+        private OcrResult BuildResult(OcrOptions options)
+        {
+            IntPtr textPtr = NativeMethods.TessBaseApiGetUtf8Text(_apiHandle);
+            if (textPtr == IntPtr.Zero)
+                throw new OcrException("Tesseract returned no text.");
+
+            try
+            {
+                string text = NativeMethods.PtrToUtf8String(textPtr);
+                float confidence = NativeMethods.TessBaseApiMeanTextConf(_apiHandle);
+                bool collectWords = options.IncludeWords
+                    || options.EstimateFontAttributes
+                    || options.MinWordConfidence is not null
+                    || options.DropLowConfidenceWords;
+
+                IReadOnlyList<OcrWord>? words = collectWords ? CollectWords(options) : null;
+                IReadOnlyList<OcrWord>? lowConfidence = null;
+                bool isReliable = true;
+
+                if (options.MinMeanConfidence is float minMean && confidence < minMean)
+                    isReliable = false;
+
+                if (words is not null && options.MinWordConfidence is float minWord)
+                {
+                    lowConfidence = words.Where(w => w.Confidence < minWord).ToList();
+                    if (lowConfidence.Count > 0)
+                        isReliable = false;
+
+                    if (options.DropLowConfidenceWords)
+                    {
+                        words = words.Where(w => w.Confidence >= minWord).ToList();
+                        text = string.Join(' ', words.Select(w => w.Text));
+                    }
+                }
+
+                if (options.ApplyTextCorrection)
+                    text = OcrTextCorrector.Correct(text);
+
+                return new OcrResult
+                {
+                    Text = text,
+                    Confidence = confidence,
+                    IsReliable = isReliable,
+                    LowConfidenceWords = lowConfidence,
+                    Words = options.IncludeWords || options.EstimateFontAttributes ? words : (collectWords ? words : null),
+                    Lines = options.IncludeLines ? CollectLines() : null,
+                    Paragraphs = options.IncludeParagraphs ? CollectParagraphs() : null,
+                    Blocks = options.IncludeBlocks ? CollectBlocks() : null,
+                    Hocr = options.IncludeHocr ? ReadHocr() : null,
+                    Alto = options.IncludeAlto ? ReadAlto() : null,
+                    PageXml = options.IncludePageXml ? ReadPageXml() : null,
+                    Tsv = options.IncludeTsv ? ReadTsv() : null,
+                    BoxText = options.IncludeBoxText ? ReadBoxText() : null,
+                    LstmBoxText = options.IncludeLstmBoxText ? ReadLstmBoxText() : null
+                };
+            }
+            finally
+            {
+                NativeMethods.TessDeleteText(textPtr);
             }
         }
 
         private void ApplyEngineVariables()
         {
-            // Only set when enabled: these vars were added in Tesseract 5.5.5 and
-            // default to off, so skipping keeps older runtimes working.
             if (_options.AutoColumns)
                 SetRequiredVariable("textord_auto_columns", "1");
 
@@ -346,48 +707,6 @@ namespace tesseract_sharp
                     $"Failed to set Tesseract variable '{name}'. Native runtime may be older than 5.5.5 or the name is unknown.");
         }
 
-        private OcrResult ReadInternal(IntPtr pix, OcrRect? region)
-        {
-            try
-            {
-                NativeMethods.TessBaseApiSetImage2(_apiHandle, pix);
-                ApplyRegion(region);
-
-                IntPtr textPtr = NativeMethods.TessBaseApiGetUtf8Text(_apiHandle);
-                if (textPtr == IntPtr.Zero)
-                    throw new OcrException("Tesseract returned no text.");
-
-                try
-                {
-                    string text = NativeMethods.PtrToUtf8String(textPtr);
-                    float confidence = NativeMethods.TessBaseApiMeanTextConf(_apiHandle);
-                    bool collectWords = _options.IncludeWords || _options.EstimateFontAttributes;
-
-                    return new OcrResult
-                    {
-                        Text = text,
-                        Confidence = confidence,
-                        Words = collectWords ? CollectWords() : null,
-                        Lines = _options.IncludeLines ? CollectLines() : null,
-                        Paragraphs = _options.IncludeParagraphs ? CollectParagraphs() : null,
-                        Blocks = _options.IncludeBlocks ? CollectBlocks() : null,
-                        Hocr = _options.IncludeHocr ? ReadHocr() : null,
-                        Alto = _options.IncludeAlto ? ReadAlto() : null,
-                        PageXml = _options.IncludePageXml ? ReadPageXml() : null
-                    };
-                }
-                finally
-                {
-                    NativeMethods.TessDeleteText(textPtr);
-                }
-            }
-            finally
-            {
-                IntPtr pixRef = pix;
-                NativeMethods.PixDestroy(ref pixRef);
-            }
-        }
-
         private void ApplyRegion(OcrRect? region)
         {
             if (region is null)
@@ -398,14 +717,25 @@ namespace tesseract_sharp
         }
 
         private string ReadHocr() => ReadExportText(NativeMethods.TessBaseApiGetHocrText);
-
         private string ReadAlto() => ReadExportText(NativeMethods.TessBaseApiGetAltoText);
-
         private string ReadPageXml() => ReadExportText(NativeMethods.TessBaseApiGetPageText);
+        private string ReadTsv() => ReadExportText(NativeMethods.TessBaseApiGetTsvText);
+        private string ReadBoxText() => ReadExportText(NativeMethods.TessBaseApiGetBoxText);
+        private string ReadLstmBoxText() => ReadExportText(NativeMethods.TessBaseApiGetLstmBoxText);
 
         private string ReadExportText(Func<IntPtr, int, IntPtr> getter)
         {
-            IntPtr ptr = getter(_apiHandle, 0);
+            IntPtr ptr;
+            try
+            {
+                ptr = getter(_apiHandle, 0);
+            }
+            catch (EntryPointNotFoundException)
+            {
+                // Optional export not present in the packaged native binary.
+                return string.Empty;
+            }
+
             if (ptr == IntPtr.Zero)
                 return string.Empty;
 
@@ -419,7 +749,7 @@ namespace tesseract_sharp
             }
         }
 
-        private IReadOnlyList<OcrWord> CollectWords()
+        private IReadOnlyList<OcrWord> CollectWords(OcrOptions options)
         {
             IntPtr iterator = NativeMethods.TessBaseApiGetIterator(_apiHandle);
             if (iterator == IntPtr.Zero)
@@ -465,7 +795,7 @@ namespace tesseract_sharp
                     }
 
                     OcrFontAttributes? fontAttributes = null;
-                    if (_options.EstimateFontAttributes)
+                    if (options.EstimateFontAttributes)
                     {
                         NativeMethods.TessResultIteratorWordFontAttributes(
                             iterator,
@@ -613,6 +943,49 @@ namespace tesseract_sharp
             if (ptr == IntPtr.Zero)
                 return null;
             return NativeMethods.PtrToUtf8String(ptr);
+        }
+
+        private static IntPtr LoadPixFromPath(string imagePath)
+        {
+            if (string.IsNullOrWhiteSpace(imagePath))
+                throw new ArgumentException("Image path is required.", nameof(imagePath));
+            if (!File.Exists(imagePath))
+                throw new FileNotFoundException("Image file not found.", imagePath);
+
+            IntPtr pix = NativeMethods.PixRead(imagePath);
+            if (pix == IntPtr.Zero)
+                throw new OcrException("Failed to load the image via Leptonica.");
+            return pix;
+        }
+
+        private static IntPtr LoadPixFromStream(Stream imageStream)
+        {
+            byte[] buffer = ReadAllBytes(imageStream);
+            if (buffer.Length == 0)
+                throw new OcrException("Image stream is empty.");
+
+            IntPtr pix = NativeMethods.PixReadMem(buffer, (nuint)buffer.Length);
+            if (pix == IntPtr.Zero)
+                throw new OcrException("Failed to load the image via Leptonica.");
+            return pix;
+        }
+
+        private static string? MapScriptToLanguage(string? script)
+        {
+            if (string.IsNullOrWhiteSpace(script))
+                return null;
+
+            return script.ToLowerInvariant() switch
+            {
+                "latin" => "eng",
+                "french" => "fra",
+                "fraktur" => "deu",
+                "cyrillic" => "rus",
+                "greek" => "ell",
+                "arabic" => "ara",
+                "han" or "japanese" or "korean" => null,
+                _ => null
+            };
         }
 
         private static string StripExtension(string path, string extension)

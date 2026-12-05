@@ -57,5 +57,50 @@ namespace tesseract_sharp.UnitTests
             Assert.Contains(1234.56m, amounts);
             Assert.Contains(10.00m, amounts);
         }
+
+        [Fact]
+        public void FindVatNumbers_ParsesFrenchVat()
+        {
+            IReadOnlyList<string> vats = OcrExtractors.FindVatNumbers("TVA FR 12 345 678 901");
+            Assert.Contains("FR12345678901", vats);
+        }
+
+        [Fact]
+        public void FindLicensePlates_NormalizesFrenchPlate()
+        {
+            IReadOnlyList<string> plates = OcrExtractors.FindLicensePlates("Vehicule AB-123-CD");
+            Assert.Contains("AB-123-CD", plates);
+        }
+
+        [Fact]
+        public void FindPostalAddresses_ReturnsCpAndCity()
+        {
+            IReadOnlyList<(string PostalCode, string City)> addresses =
+                OcrExtractors.FindPostalAddresses("Livraison 75001 Paris");
+            Assert.Contains(("75001", "Paris"), addresses);
+        }
+
+        [Fact]
+        public void FindEanCodes_ValidatesChecksum()
+        {
+            // EAN-13 for 4006381333931
+            IReadOnlyList<string> codes = OcrExtractors.FindEanCodes("Code 4006381333931");
+            Assert.Contains("4006381333931", codes);
+            Assert.Empty(OcrExtractors.FindEanCodes("4006381333932"));
+        }
+
+        [Fact]
+        public void FindBics_RequiresBankingContext()
+        {
+            IReadOnlyList<string> bics = OcrExtractors.FindBics("BIC PSSTFRPPXXX IBAN nearby");
+            Assert.Contains("PSSTFRPPXXX", bics);
+        }
+
+        [Fact]
+        public void FindInvoiceNumbers_FindsLabeledNumber()
+        {
+            IReadOnlyList<string> numbers = OcrExtractors.FindInvoiceNumbers("Facture n° FA-2024-001");
+            Assert.Contains("FA-2024-001", numbers);
+        }
     }
 }

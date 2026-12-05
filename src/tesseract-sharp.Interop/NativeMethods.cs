@@ -141,6 +141,87 @@ namespace tesseract_sharp.Interop
         public static partial IntPtr TessBaseApiGetPageText(IntPtr handle, int pageNumber);
 
         /// <summary>
+        /// Retrieves TSV text for the recognized page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetTSVText")]
+        public static partial IntPtr TessBaseApiGetTsvText(IntPtr handle, int pageNumber);
+
+        /// <summary>
+        /// Retrieves BOX text for the recognized page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetBoxText")]
+        public static partial IntPtr TessBaseApiGetBoxText(IntPtr handle, int pageNumber);
+
+        /// <summary>
+        /// Retrieves LSTM BOX text for the recognized page.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIGetLSTMBoxText")]
+        public static partial IntPtr TessBaseApiGetLstmBoxText(IntPtr handle, int pageNumber);
+
+        /// <summary>
+        /// Detects orientation and script for the current image.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessBaseAPIDetectOrientationScript")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessBaseApiDetectOrientationScript(
+            IntPtr handle,
+            out int orientDeg,
+            out float orientConf,
+            out IntPtr scriptName,
+            out float scriptConf);
+
+        /// <summary>
+        /// Creates a recognition progress / cancel monitor.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorCreate")]
+        public static partial IntPtr TessMonitorCreate();
+
+        /// <summary>
+        /// Deletes a recognition monitor.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorDelete")]
+        public static partial void TessMonitorDelete(IntPtr monitor);
+
+        /// <summary>
+        /// Sets the cancel callback on a monitor.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorSetCancelFunc")]
+        public static partial void TessMonitorSetCancelFunc(IntPtr monitor, TessCancelFunc cancelFunc);
+
+        /// <summary>
+        /// Sets the user pointer passed to the cancel callback.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorSetCancelThis")]
+        public static partial void TessMonitorSetCancelThis(IntPtr monitor, IntPtr cancelThis);
+
+        /// <summary>
+        /// Sets the progress callback on a monitor.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorSetProgressFunc")]
+        public static partial void TessMonitorSetProgressFunc(IntPtr monitor, TessProgressFunc progressFunc);
+
+        /// <summary>
+        /// Returns the current progress percentage from a monitor.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessMonitorGetProgress")]
+        public static partial int TessMonitorGetProgress(IntPtr monitor);
+
+        /// <summary>
+        /// Cancel callback signature used by <see cref="TessMonitorSetCancelFunc"/>.
+        /// Return <see langword="true"/> to abort recognition.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public delegate bool TessCancelFunc(IntPtr cancelThis, int words);
+
+        /// <summary>
+        /// Progress callback signature used by <see cref="TessMonitorSetProgressFunc"/>.
+        /// </summary>
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public delegate bool TessProgressFunc(IntPtr monitor, int left, int right, int top, int bottom);
+
+        /// <summary>
         /// Frees a UTF-8 text buffer returned by Tesseract.
         /// </summary>
         /// <param name="textPtr">Pointer to the text buffer.</param>
@@ -315,11 +396,84 @@ namespace tesseract_sharp.Interop
         public static partial IntPtr PixReadMem(byte[] data, nuint size);
 
         /// <summary>
+        /// Loads page <paramref name="pageIndex"/> of a multipage TIFF.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixReadTiff", StringMarshalling = StringMarshalling.Utf8)]
+        public static partial IntPtr PixReadTiff(string fileName, int pageIndex);
+
+        /// <summary>
+        /// Loads all pages of a multipage TIFF into a PIXA.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixReadMultipageTiff", StringMarshalling = StringMarshalling.Utf8)]
+        public static partial IntPtr PixReadMultipageTiff(string fileName);
+
+        /// <summary>
+        /// Returns the number of PIX in a PIXA.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixaGetCount")]
+        public static partial int PixaGetCount(IntPtr pixa);
+
+        /// <summary>
+        /// Returns a PIX from a PIXA (owned by the PIXA unless copied).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixaGetPix")]
+        public static partial IntPtr PixaGetPix(IntPtr pixa, int index, int accessFlag);
+
+        /// <summary>
+        /// Destroys a PIXA handle.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixaDestroy")]
+        public static partial void PixaDestroy(ref IntPtr pixa);
+
+        /// <summary>
+        /// Estimates page skew angle.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixFindSkew")]
+        public static partial int PixFindSkew(IntPtr pix, out float angle, out float confidence);
+
+        /// <summary>
+        /// Rotates a PIX by <paramref name="angle"/> radians.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixRotate")]
+        public static partial IntPtr PixRotate(IntPtr pix, float angle, int type, int incolor, int width, int height);
+
+        /// <summary>
+        /// Adaptive Otsu thresholding. Returns 0 on success.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixOtsuAdaptiveThreshold")]
+        public static partial int PixOtsuAdaptiveThreshold(
+            IntPtr pixs,
+            int sx,
+            int sy,
+            int smoothx,
+            int smoothy,
+            float scorefract,
+            out IntPtr pixth,
+            out IntPtr pixd);
+
+        /// <summary>
+        /// Scales a PIX uniformly or anisotropically.
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixScale")]
+        public static partial IntPtr PixScale(IntPtr pix, float scalex, float scaley);
+
+        /// <summary>
+        /// Clones a PIX (increments refcount).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixClone")]
+        public static partial IntPtr PixClone(IntPtr pix);
+
+        /// <summary>
         /// Destroys a Leptonica PIX handle.
         /// </summary>
         /// <param name="pix">PIX handle.</param>
         [LibraryImport("leptonica-1.87.0", EntryPoint = "pixDestroy")]
         public static partial void PixDestroy(ref IntPtr pix);
+
+        /// <summary>
+        /// PIXA access flag: return a clone.
+        /// </summary>
+        public const int L_CLONE = 2;
 
         /// <summary>
         /// Converts a UTF-8 null-terminated string pointer to a managed string.

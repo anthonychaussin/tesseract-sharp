@@ -40,6 +40,60 @@ namespace tesseract_sharp
         }
 
         /// <summary>
+        /// Reads all pages from a multipage TIFF or a single-page image.
+        /// </summary>
+        /// <remarks>
+        /// Prefer multipage TIFF. Image-only PDFs are not rendered by Leptonica; convert to TIFF/PNG
+        /// or pass individual page files to <see cref="Batch"/>.
+        /// </remarks>
+        public static IReadOnlyList<OcrPageResult> ReadDocument(
+            string path,
+            OcrOptions? options = null,
+            IProgress<OcrProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            using var engine = new OcrEngine(options ?? new OcrOptions());
+            return engine.ReadDocument(path, progress, cancellationToken);
+        }
+
+        /// <summary>
+        /// Asynchronously reads a multipage document.
+        /// </summary>
+        public static Task<IReadOnlyList<OcrPageResult>> ReadDocumentAsync(
+            string path,
+            OcrOptions? options = null,
+            IProgress<OcrProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            OcrOptions resolved = options ?? new OcrOptions();
+            return Task.Run(() =>
+            {
+                using var engine = new OcrEngine(resolved);
+                return engine.ReadDocument(path, progress, cancellationToken);
+            }, cancellationToken);
+        }
+
+        /// <summary>
+        /// Detects script / orientation / language hints via OSD.
+        /// </summary>
+        public static OcrLanguageDetection DetectLanguage(string imagePath, OcrOptions? options = null)
+        {
+            using var engine = new OcrEngine((options ?? new OcrOptions()).With(language: options?.Language ?? "eng"));
+            // OSD works best with an OSD-capable tessdata; eng is a reasonable default.
+            return engine.DetectLanguage(imagePath);
+        }
+
+        /// <summary>
+        /// Detects script / orientation / language hints via OSD.
+        /// </summary>
+        public static OcrLanguageDetection DetectLanguage(Stream imageStream, OcrOptions? options = null)
+        {
+            using var engine = new OcrEngine(options ?? new OcrOptions());
+            return engine.DetectLanguage(imageStream);
+        }
+
+        /// <summary>
         /// Reads text from a region of interest in an image file.
         /// </summary>
         public static OcrResult ReadRegion(string imagePath, OcrRect region, OcrOptions? options = null)
@@ -114,25 +168,29 @@ namespace tesseract_sharp
         /// <summary>
         /// Asynchronously reads a detailed OCR result from an image file.
         /// </summary>
-        /// <remarks>
-        /// Tesseract recognition is synchronous; work is offloaded with <see cref="Task.Run(System.Action)"/>.
-        /// Do not share an <see cref="OcrEngine"/> instance across concurrent tasks.
-        /// </remarks>
-        public static Task<OcrResult> ReadAsync(string imagePath, OcrOptions? options = null, CancellationToken cancellationToken = default)
+        public static Task<OcrResult> ReadAsync(
+            string imagePath,
+            OcrOptions? options = null,
+            CancellationToken cancellationToken = default,
+            IProgress<OcrProgress>? progress = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             OcrOptions resolved = options ?? new OcrOptions();
             return Task.Run(() =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                return Read(imagePath, resolved);
+                using var engine = new OcrEngine(resolved);
+                return engine.Read(imagePath, progress, cancellationToken);
             }, cancellationToken);
         }
 
         /// <summary>
         /// Asynchronously reads a detailed OCR result from an image stream.
         /// </summary>
-        public static Task<OcrResult> ReadAsync(Stream imageStream, OcrOptions? options = null, CancellationToken cancellationToken = default)
+        public static Task<OcrResult> ReadAsync(
+            Stream imageStream,
+            OcrOptions? options = null,
+            CancellationToken cancellationToken = default,
+            IProgress<OcrProgress>? progress = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(imageStream);
@@ -144,9 +202,9 @@ namespace tesseract_sharp
 
             return Task.Run(() =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 using var copy = new MemoryStream(buffer, writable: false);
-                return Read(copy, resolved);
+                using var engine = new OcrEngine(resolved);
+                return engine.Read(copy, progress, cancellationToken);
             }, cancellationToken);
         }
 
@@ -163,19 +221,29 @@ namespace tesseract_sharp
             => (await ReadAsync(imageStream, options, cancellationToken).ConfigureAwait(false)).Text;
 
         /// <summary>
-        /// Runs OCR on multiple images in parallel. Each worker uses its own <see cref="OcrEngine"/>.
+        /// Runs OCR on multiple images in parallel using an <see cref="OcrEnginePool"/>.
         /// </summary>
+        /// <remarks>
+        /// Each rented engine is used by a single worker thread.
+        /// </remarks>
         public static async Task<IReadOnlyList<OcrBatchItem>> Batch(
             IEnumerable<string> imagePaths,
             OcrOptions? options = null,
             int maxDegreeOfParallelism = -1,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<OcrProgress>? progress = null)
         {
             ArgumentNullException.ThrowIfNull(imagePaths);
 
             string[] paths = imagePaths as string[] ?? imagePaths.ToArray();
             var results = new OcrBatchItem[paths.Length];
             OcrOptions resolved = options ?? new OcrOptions();
+
+            int poolSize = maxDegreeOfParallelism > 0
+                ? maxDegreeOfParallelism
+                : Math.Max(1, Environment.ProcessorCount);
+
+            using var pool = new OcrEnginePool(resolved, poolSize);
 
             var parallelOptions = new ParallelOptions
             {
@@ -194,8 +262,8 @@ namespace tesseract_sharp
                         ct.ThrowIfCancellationRequested();
                         OcrResult result = await Task.Run(() =>
                         {
-                            using var engine = new OcrEngine(resolved);
-                            return engine.Read(path);
+                            using OcrEnginePool.Lease lease = pool.RentLease();
+                            return lease.Engine.Read(path, progress, ct);
                         }, ct).ConfigureAwait(false);
 
                         results[index] = new OcrBatchItem { Path = path, Result = result };
@@ -300,16 +368,67 @@ namespace tesseract_sharp
         }
 
         /// <summary>
+        /// Writes TSV for an image to a file.
+        /// </summary>
+        public static void WriteTsv(string imagePath, string outputPath, OcrOptions? options = null)
+        {
+            using var engine = new OcrEngine((options ?? new OcrOptions()).With(includeTsv: true));
+            engine.WriteTsv(imagePath, outputPath);
+        }
+
+        /// <summary>
+        /// Writes BOX text for an image to a file.
+        /// </summary>
+        public static void WriteBox(string imagePath, string outputPath, OcrOptions? options = null)
+        {
+            using var engine = new OcrEngine((options ?? new OcrOptions()).With(includeBoxText: true));
+            engine.WriteBox(imagePath, outputPath);
+        }
+
+        /// <summary>
+        /// Renders an annotated PNG overlay with word boxes.
+        /// </summary>
+        public static void RenderOverlay(string imagePath, string outputPng, OcrOptions? options = null)
+        {
+            OcrResult result = Read(imagePath, (options ?? new OcrOptions()).With(includeWords: true));
+            OcrOverlay.RenderOverlay(imagePath, outputPng, result);
+        }
+
+        /// <summary>
+        /// Classifies a document image.
+        /// </summary>
+        public static OcrClassification ClassifyDocument(string imagePath, OcrOptions? options = null)
+            => OcrClassifier.ClassifyText(ReadText(imagePath, options));
+
+        /// <summary>
+        /// Classifies already-recognized text.
+        /// </summary>
+        public static OcrClassification ClassifyDocumentText(string text)
+            => OcrClassifier.ClassifyText(text);
+
+        /// <summary>
+        /// Compares OCR results of two images.
+        /// </summary>
+        public static OcrDiffResult Diff(string imageA, string imageB, OcrOptions? options = null, bool alignByLines = false)
+            => OcrDiff.Compare(ReadText(imageA, options), ReadText(imageB, options), alignByLines);
+
+        /// <summary>
+        /// Compares an image OCR result to expected text.
+        /// </summary>
+        public static OcrDiffResult CompareToExpected(string imagePath, string expectedText, OcrOptions? options = null, bool alignByLines = false)
+            => OcrDiff.Compare(ReadText(imagePath, options), expectedText, alignByLines);
+
+        /// <summary>
         /// Extracts the first valid IBAN from an image.
         /// </summary>
         public static bool TryExtractIban(string imagePath, out string iban, OcrOptions? options = null)
-            => OcrExtractors.TryFindIban(ReadText(imagePath, options), out iban);
+            => OcrExtractors.TryFindIban(ReadTextCorrected(imagePath, options), out iban);
 
         /// <summary>
         /// Extracts IBANs from an image.
         /// </summary>
         public static IReadOnlyList<string> ExtractIbans(string imagePath, OcrOptions? options = null)
-            => OcrExtractors.FindIbans(ReadText(imagePath, options));
+            => OcrExtractors.FindIbans(ReadTextCorrected(imagePath, options));
 
         /// <summary>
         /// Extracts IBANs from already-recognized text.
@@ -321,13 +440,13 @@ namespace tesseract_sharp
         /// Extracts the first valid SIRET from an image.
         /// </summary>
         public static bool TryExtractSiret(string imagePath, out string siret, OcrOptions? options = null)
-            => OcrExtractors.TryFindSiret(ReadText(imagePath, options), out siret);
+            => OcrExtractors.TryFindSiret(ReadTextCorrected(imagePath, options), out siret);
 
         /// <summary>
         /// Extracts SIRETs from an image.
         /// </summary>
         public static IReadOnlyList<string> ExtractSirets(string imagePath, OcrOptions? options = null)
-            => OcrExtractors.FindSirets(ReadText(imagePath, options));
+            => OcrExtractors.FindSirets(ReadTextCorrected(imagePath, options));
 
         /// <summary>
         /// Extracts SIRETs from already-recognized text.
@@ -360,6 +479,78 @@ namespace tesseract_sharp
             => OcrExtractors.FindAmounts(text);
 
         /// <summary>
+        /// Extracts French VAT numbers from an image.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractVatNumbers(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindVatNumbers(ReadTextCorrected(imagePath, options));
+
+        /// <summary>
+        /// Extracts French VAT numbers from text.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractVatNumbersFromText(string text)
+            => OcrExtractors.FindVatNumbers(text);
+
+        /// <summary>
+        /// Extracts BIC codes from an image.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractBics(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindBics(ReadTextCorrected(imagePath, options));
+
+        /// <summary>
+        /// Extracts BIC codes from text.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractBicsFromText(string text)
+            => OcrExtractors.FindBics(text);
+
+        /// <summary>
+        /// Extracts invoice numbers from an image.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractInvoiceNumbers(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindInvoiceNumbers(ReadText(imagePath, options));
+
+        /// <summary>
+        /// Extracts invoice numbers from text.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractInvoiceNumbersFromText(string text)
+            => OcrExtractors.FindInvoiceNumbers(text);
+
+        /// <summary>
+        /// Extracts French license plates from an image.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractLicensePlates(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindLicensePlates(ReadTextCorrected(imagePath, options));
+
+        /// <summary>
+        /// Extracts French license plates from text.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractLicensePlatesFromText(string text)
+            => OcrExtractors.FindLicensePlates(text);
+
+        /// <summary>
+        /// Extracts postal addresses (CP + city) from an image.
+        /// </summary>
+        public static IReadOnlyList<(string PostalCode, string City)> ExtractPostalAddresses(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindPostalAddresses(ReadText(imagePath, options));
+
+        /// <summary>
+        /// Extracts postal addresses from text.
+        /// </summary>
+        public static IReadOnlyList<(string PostalCode, string City)> ExtractPostalAddressesFromText(string text)
+            => OcrExtractors.FindPostalAddresses(text);
+
+        /// <summary>
+        /// Extracts EAN-like numeric codes from an image (OCR text patterns only).
+        /// </summary>
+        public static IReadOnlyList<string> ExtractEanCodes(string imagePath, OcrOptions? options = null)
+            => OcrExtractors.FindEanCodes(ReadText(imagePath, options));
+
+        /// <summary>
+        /// Extracts EAN-like numeric codes from text.
+        /// </summary>
+        public static IReadOnlyList<string> ExtractEanCodesFromText(string text)
+            => OcrExtractors.FindEanCodes(text);
+
+        /// <summary>
         /// Returns the native Tesseract version string.
         /// </summary>
         public static string GetNativeVersion()
@@ -367,6 +558,12 @@ namespace tesseract_sharp
             TesseractNativeLoader.EnsureLoaded(typeof(NativeMethods).Assembly);
             var ptr = NativeMethods.TessVersion();
             return NativeMethods.PtrToUtf8String(ptr);
+        }
+
+        private static string ReadTextCorrected(string imagePath, OcrOptions? options)
+        {
+            OcrOptions resolved = (options ?? new OcrOptions()).With(applyTextCorrection: true);
+            return ReadText(imagePath, resolved);
         }
     }
 }

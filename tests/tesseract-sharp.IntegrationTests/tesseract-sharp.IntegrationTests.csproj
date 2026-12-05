@@ -25,6 +25,9 @@
     <None Include="..\..\assets\test.png"
           CopyToOutputDirectory="PreserveNewest"
           TargetPath="assets\test.png" />
+    <None Include="..\..\assets\corpus\oliver\**\*"
+          CopyToOutputDirectory="PreserveNewest"
+          Link="assets\corpus\oliver\%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>
