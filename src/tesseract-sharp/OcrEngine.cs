@@ -656,7 +656,7 @@ namespace tesseract_sharp
                 if (options.ApplyTextCorrection)
                     text = OcrTextCorrector.Correct(text);
 
-                return new OcrResult
+                OcrResult result = new()
                 {
                     Text = text,
                     Confidence = confidence,
@@ -673,6 +673,14 @@ namespace tesseract_sharp
                     BoxText = options.IncludeBoxText ? ReadBoxText() : null,
                     LstmBoxText = options.IncludeLstmBoxText ? ReadLstmBoxText() : null
                 };
+
+                if (options.PostProcessors is { Count: > 0 })
+                {
+                    foreach (IOcrPostProcessor processor in options.PostProcessors)
+                        result = processor.Process(result);
+                }
+
+                return result;
             }
             finally
             {
@@ -688,6 +696,9 @@ namespace tesseract_sharp
             if (_options.EstimateFontAttributes)
                 SetRequiredVariable("lstm_font_attributes", "1");
 
+            TrySetUserLexicon("user_words_file", _options.UserWordsPath);
+            TrySetUserLexicon("user_patterns_file", _options.UserPatternsPath);
+
             if (_options.Variables is null)
                 return;
 
@@ -698,6 +709,18 @@ namespace tesseract_sharp
 
                 SetRequiredVariable(name, value ?? string.Empty);
             }
+        }
+
+        private void TrySetUserLexicon(string variableName, string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+            if (!File.Exists(path))
+                throw new OcrException($"User lexicon file not found: {path}");
+
+            // Best-effort: variable names differ across Tesseract builds.
+            if (!NativeMethods.TessBaseApiSetVariable(_apiHandle, variableName, path))
+                NativeMethods.TessBaseApiSetVariable(_apiHandle, variableName.Replace("_file", "_suffix", StringComparison.Ordinal), Path.GetFileName(path));
         }
 
         private void SetRequiredVariable(string name, string value)
@@ -945,30 +968,11 @@ namespace tesseract_sharp
             return NativeMethods.PtrToUtf8String(ptr);
         }
 
-        private static IntPtr LoadPixFromPath(string imagePath)
-        {
-            if (string.IsNullOrWhiteSpace(imagePath))
-                throw new ArgumentException("Image path is required.", nameof(imagePath));
-            if (!File.Exists(imagePath))
-                throw new FileNotFoundException("Image file not found.", imagePath);
+        private IntPtr LoadPixFromPath(string imagePath)
+            => OcrImageLoader.LoadPixFromPath(imagePath, _options.InputPolicy);
 
-            IntPtr pix = NativeMethods.PixRead(imagePath);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-            return pix;
-        }
-
-        private static IntPtr LoadPixFromStream(Stream imageStream)
-        {
-            byte[] buffer = ReadAllBytes(imageStream);
-            if (buffer.Length == 0)
-                throw new OcrException("Image stream is empty.");
-
-            IntPtr pix = NativeMethods.PixReadMem(buffer, (nuint)buffer.Length);
-            if (pix == IntPtr.Zero)
-                throw new OcrException("Failed to load the image via Leptonica.");
-            return pix;
-        }
+        private IntPtr LoadPixFromStream(Stream imageStream)
+            => OcrImageLoader.LoadPixFromStream(imageStream, _options.InputPolicy);
 
         private static string? MapScriptToLanguage(string? script)
         {

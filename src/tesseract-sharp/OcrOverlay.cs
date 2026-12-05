@@ -48,6 +48,55 @@ namespace tesseract_sharp
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
 
+            SavePng(bitmap, outputPng);
+        }
+
+        /// <summary>
+        /// Draws opaque black rectangles over words that look like PII in the OCR text.
+        /// </summary>
+        public static void RenderRedactedOverlay(string imagePath, string outputPng, OcrResult result)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
+            ArgumentException.ThrowIfNullOrWhiteSpace(outputPng);
+            ArgumentNullException.ThrowIfNull(result);
+
+            string redacted = OcrPiiRedactor.RedactText(result.Text);
+            using SKBitmap bitmap = SKBitmap.Decode(imagePath)
+                ?? throw new OcrException("Failed to decode image for redaction overlay.");
+            using var canvas = new SKCanvas(bitmap);
+            using var paint = new SKPaint
+            {
+                Color = SKColors.Black,
+                Style = SKPaintStyle.Fill,
+                IsAntialias = true
+            };
+
+            if (result.Words is { Count: > 0 })
+            {
+                foreach (OcrWord word in result.Words)
+                {
+                    string masked = OcrPiiRedactor.RedactText(word.Text);
+                    if (string.Equals(masked, word.Text, StringComparison.Ordinal))
+                        continue;
+                    canvas.DrawRect(new SKRect(word.Left, word.Top, word.Right, word.Bottom), paint);
+                }
+            }
+            else if (!string.Equals(redacted, result.Text, StringComparison.Ordinal))
+            {
+                // No word boxes — shade the whole image lightly to signal redaction occurred.
+                using var shade = new SKPaint { Color = new SKColor(0, 0, 0, 80) };
+                canvas.DrawRect(new SKRect(0, 0, bitmap.Width, bitmap.Height), shade);
+            }
+
+            SavePng(bitmap, outputPng);
+        }
+
+        private static void SavePng(SKBitmap bitmap, string outputPng)
+        {
+            string? directory = Path.GetDirectoryName(outputPng);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
             using SKImage image = SKImage.FromBitmap(bitmap);
             using SKData data = image.Encode(SKEncodedImageFormat.Png, quality: 100);
             using FileStream stream = File.Open(outputPng, FileMode.Create, FileAccess.Write);

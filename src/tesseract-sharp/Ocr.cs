@@ -26,7 +26,11 @@ namespace tesseract_sharp
         /// </summary>
         public static OcrResult Read(string imagePath, OcrOptions? options = null)
         {
-            using var engine = new OcrEngine(options ?? new OcrOptions());
+            OcrOptions resolved = options ?? new OcrOptions();
+            if (resolved.ConsensusMode == OcrConsensusMode.Dual)
+                return ReadWithConsensus(imagePath, resolved);
+
+            using var engine = new OcrEngine(resolved);
             return engine.Read(imagePath);
         }
 
@@ -35,7 +39,19 @@ namespace tesseract_sharp
         /// </summary>
         public static OcrResult Read(Stream imageStream, OcrOptions? options = null)
         {
-            using var engine = new OcrEngine(options ?? new OcrOptions());
+            OcrOptions resolved = options ?? new OcrOptions();
+            if (resolved.ConsensusMode == OcrConsensusMode.Dual)
+            {
+                if (!imageStream.CanSeek)
+                    throw new OcrException("Dual consensus requires a seekable image stream.");
+                long pos = imageStream.Position;
+                OcrResult primary = ReadSinglePass(imageStream, CloneForMode(resolved, EngineMode.LstmOnly));
+                imageStream.Position = pos;
+                OcrResult secondary = ReadSinglePass(imageStream, CloneForMode(resolved, EngineMode.TesseractOnly));
+                return OcrConsensus.Merge(primary, secondary);
+            }
+
+            using var engine = new OcrEngine(resolved);
             return engine.Read(imageStream);
         }
 
@@ -551,6 +567,97 @@ namespace tesseract_sharp
             => OcrExtractors.FindEanCodes(text);
 
         /// <summary>
+        /// Extracts label/value form fields from an image.
+        /// </summary>
+        public static OcrFormResult ExtractFields(string imagePath, OcrOptions? options = null)
+        {
+            OcrOptions resolved = (options ?? new OcrOptions()).With(includeLines: true, includeWords: true);
+            return OcrFormExtractor.Extract(Read(imagePath, resolved));
+        }
+
+        /// <summary>
+        /// Extracts label/value form fields from an existing result.
+        /// </summary>
+        public static OcrFormResult ExtractFields(OcrResult result)
+            => OcrFormExtractor.Extract(result);
+
+        /// <summary>
+        /// Redacts PII patterns from OCR text.
+        /// </summary>
+        public static string RedactPii(string text)
+            => OcrPiiRedactor.RedactText(text);
+
+        /// <summary>
+        /// OCR then redact PII from an image.
+        /// </summary>
+        public static OcrResult RedactPii(string imagePath, OcrOptions? options = null)
+            => OcrPiiRedactor.RedactResult(Read(imagePath, options));
+
+        /// <summary>
+        /// Writes a redacted overlay (black boxes over matching word regions when words are available).
+        /// </summary>
+        public static void RenderRedactedOverlay(string imagePath, string outputPng, OcrOptions? options = null)
+        {
+            OcrResult result = Read(imagePath, (options ?? new OcrOptions()).With(includeWords: true));
+            OcrOverlay.RenderRedactedOverlay(imagePath, outputPng, result);
+        }
+
+        /// <summary>
+        /// Captures audit metadata for an image OCR run.
+        /// </summary>
+        public static OcrAuditInfo CaptureAudit(string imagePath, OcrOptions? options = null)
+            => OcrAudit.Capture(imagePath, options ?? new OcrOptions(), GetNativeVersion());
+
+        /// <summary>
+        /// Signs an OCR result with HMAC-SHA256.
+        /// </summary>
+        public static OcrSignedResult SignResult(OcrResult result, string key, OcrAuditInfo? audit = null)
+            => OcrResultSigning.Sign(result, key, audit);
+
+        /// <summary>
+        /// Writes a standalone HTML confidence report.
+        /// </summary>
+        public static void WriteHtmlReport(string imagePath, string outputPath, OcrOptions? options = null)
+        {
+            OcrResult result = Read(imagePath, (options ?? new OcrOptions()).With(includeWords: true));
+            OcrHtmlReport.Write(result, outputPath, title: Path.GetFileName(imagePath));
+        }
+
+        /// <summary>
+        /// Streams document pages as an async enumerable.
+        /// </summary>
+        public static async IAsyncEnumerable<OcrPageResult> ReadDocumentAsyncEnumerable(
+            string path,
+            OcrOptions? options = null,
+            IProgress<OcrProgress>? progress = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            IReadOnlyList<OcrPageResult> pages = await ReadDocumentAsync(path, options, progress, cancellationToken).ConfigureAwait(false);
+            foreach (OcrPageResult page in pages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return page;
+            }
+        }
+
+        /// <summary>
+        /// Re-OCR only dirty regions and merge into a previous result.
+        /// </summary>
+        public static OcrResult ReadIncremental(
+            string imagePath,
+            OcrResult? previous,
+            IReadOnlyList<OcrRect> dirtyRegions,
+            OcrOptions? options = null)
+        {
+            ArgumentNullException.ThrowIfNull(dirtyRegions);
+            OcrOptions resolved = (options ?? new OcrOptions()).With(includeWords: true);
+            var regionResults = new List<OcrResult>(dirtyRegions.Count);
+            foreach (OcrRect region in dirtyRegions)
+                regionResults.Add(ReadRegion(imagePath, region, resolved));
+            return OcrIncremental.Merge(previous, regionResults, dirtyRegions);
+        }
+
+        /// <summary>
         /// Returns the native Tesseract version string.
         /// </summary>
         public static string GetNativeVersion()
@@ -564,6 +671,33 @@ namespace tesseract_sharp
         {
             OcrOptions resolved = (options ?? new OcrOptions()).With(applyTextCorrection: true);
             return ReadText(imagePath, resolved);
+        }
+
+        private static OcrResult ReadWithConsensus(string imagePath, OcrOptions options)
+        {
+            OcrResult primary = ReadSinglePass(imagePath, CloneForMode(options, EngineMode.LstmOnly));
+            OcrResult secondary = ReadSinglePass(imagePath, CloneForMode(options, EngineMode.TesseractOnly));
+            return OcrConsensus.Merge(primary, secondary);
+        }
+
+        private static OcrResult ReadSinglePass(string imagePath, OcrOptions options)
+        {
+            using var engine = new OcrEngine(options);
+            return engine.Read(imagePath);
+        }
+
+        private static OcrResult ReadSinglePass(Stream imageStream, OcrOptions options)
+        {
+            using var engine = new OcrEngine(options);
+            return engine.Read(imageStream);
+        }
+
+        private static OcrOptions CloneForMode(OcrOptions options, EngineMode mode)
+        {
+            OcrOptions clone = options.With(includeWords: true);
+            clone.EngineMode = mode;
+            clone.ConsensusMode = OcrConsensusMode.Single;
+            return clone;
         }
     }
 }

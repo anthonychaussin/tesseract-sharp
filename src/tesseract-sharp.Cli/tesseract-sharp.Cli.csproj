@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>tesseract-ocr-net</ToolCommandName>
+    <PackageId>TesseractOcrNet.Cli</PackageId>
+    <AssemblyName>tesseract-ocr-net</AssemblyName>
+    <RootNamespace>tesseract_sharp.Cli</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\tesseract-sharp\tesseract-sharp.csproj" />
+    <ProjectReference Include="..\tesseract-sharp.Core\tesseract-sharp.Core.csproj" />
+  </ItemGroup>
+</Project>

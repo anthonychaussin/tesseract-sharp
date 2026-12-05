@@ -25,7 +25,12 @@ OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simp
 - Business helpers: IBAN, BIC, SIRET, TVA FR, dates, amounts, plates, addresses, EAN-ish codes.
 - Classify / Diff: `ClassifyDocument`, `Diff`, `CompareToExpected`.
 - Overlay PNG (SkiaSharp) + stable JSON schema v1 (`schemas/ocr-result-v1.json`).
-- DI: separate package `TesseractOcrNet.Hosting` (`AddTesseractOcr`).
+- DI: separate package `TesseractOcrNet.Hosting` (`AddTesseractOcr`, post-processors, OpenTelemetry source/meter).
+- Forms / consensus: `ExtractFields`, dual-pass `ConsensusMode`, `IOcrPostProcessor` chain.
+- Templates: `[OcrDocument]` / `[OcrField]` + `TesseractOcrNet.Generators` mapper.
+- Security: PII redaction, audit SHA-256 trail, HMAC-signed results, HTML confidence report.
+- Tooling: global CLI `tesseract-ocr-net`, HTTP/Blazor samples, `ReadDocumentAsyncEnumerable`, incremental ROI.
+- Input policy + SkiaSharp/Leptonica decode (`OcrImageLoader`) — **no ImageSharp**.
 - Tesseract **5.5.5** features: multi-column layout (`AutoColumns`) and LSTM font attributes (`EstimateFontAttributes`).
 - Built for modern .NET (`net8.0` + `net11.0`) with nullable reference types enabled.
 
@@ -33,7 +38,9 @@ OCR SDK for .NET, powered by Tesseract, with native runtime packaging and a simp
 
 ```powershell
 dotnet add package TesseractOcrNet
-dotnet add package TesseractOcrNet.Hosting   # optional DI helpers
+dotnet add package TesseractOcrNet.Hosting      # optional DI helpers + OTel hooks
+dotnet add package TesseractOcrNet.Generators  # optional OCR DTO source generator
+dotnet tool install -g TesseractOcrNet.Cli     # optional global tool
 ```
 
 ## Usage
@@ -169,7 +176,32 @@ builder.Services.AddTesseractOcr(poolSize: 4, options =>
 {
     options.Language = "fra+eng";
 });
+builder.Services.AddOpenTelemetryOcr(); // ActivitySource/Meter: TesseractOcrNet
 ```
+
+### Advanced / security / tooling
+
+```csharp
+// Key-value forms + dual-pass consensus
+OcrFormResult fields = Ocr.ExtractFields("form.png");
+OcrResult dual = Ocr.Read("scan.png", new OcrOptions { ConsensusMode = OcrConsensusMode.Dual });
+
+// PII + signed audit
+string safe = Ocr.RedactPii(rawText);
+OcrAuditInfo audit = Ocr.CaptureAudit("scan.png");
+OcrSignedResult signed = Ocr.SignResult(result, key: "hmac-secret", audit);
+
+// Incremental ROI + user dictionary
+OcrUserDictionary.ApplyTo(options, words: ["Tesseract", "Leptonica"]);
+OcrResult next = Ocr.ReadIncremental("page.png", previous, dirtyRegions);
+
+// HTML report / CLI
+Ocr.WriteHtmlReport("page.png", "report.html");
+// tesseract-ocr-net read page.png
+// tesseract-ocr-net extract fields page.png
+```
+
+Samples: `samples/OcrHttpApi`, `samples/OcrBlazorWasm`, `samples/OcrTemplates`.
 
 ## Tessdata Management
 

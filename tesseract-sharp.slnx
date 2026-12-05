@@ -4,15 +4,23 @@
   <Folder Name="/sample/">
     <Project Path="tesseract-sharp.Sample.Console/tesseract-sharp.Sample.Console.csproj" />
   </Folder>
-  <Folder Name="/samples/" />
+  <Folder Name="/samples/">
+    <Project Path="samples/OcrHttpApi/OcrHttpApi.csproj" />
+    <Project Path="samples/OcrBlazorWasm/OcrBlazorWasm.csproj" />
+    <Project Path="samples/OcrTemplates/OcrTemplates.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/tesseract-sharp.Core/tesseract-sharp.Core.csproj" />
     <Project Path="src/tesseract-sharp.Interop/tesseract-sharp.Interop.csproj" />
     <Project Path="src/tesseract-sharp.Loader/tesseract-sharp.Loader.csproj" />
     <Project Path="src/tesseract-sharp/tesseract-sharp.csproj" />
+    <Project Path="src/tesseract-sharp.Hosting/tesseract-sharp.Hosting.csproj" />
+    <Project Path="src/tesseract-sharp.Cli/tesseract-sharp.Cli.csproj" />
+    <Project Path="src/tesseract-sharp.Generators/tesseract-sharp.Generators.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/tesseract-sharp.IntegrationTests/tesseract-sharp.IntegrationTests.csproj" />
     <Project Path="tests/tesseract-sharp.UnitTests/tesseract-sharp.UnitTests.csproj" />
+    <Project Path="tests/tesseract-sharp.Benchmarks/tesseract-sharp.Benchmarks.csproj" />
   </Folder>
 </Solution>

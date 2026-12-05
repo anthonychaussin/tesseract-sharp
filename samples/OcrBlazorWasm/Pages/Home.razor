@@ -1,0 +1,53 @@
+@page "/"
+@inject HttpClient Http
+
+<h1>OCR upload</h1>
+<p>Drop an image; the sample posts it to the OcrHttpApi <code>/ocr</code> endpoint (native Tesseract is not available in the browser).</p>
+
+<input type="text" @bind="_apiBase" placeholder="http://localhost:5080/" style="width:100%;max-width:480px" />
+<br />
+<InputFile OnChange="OnFile" />
+@if (!string.IsNullOrEmpty(_status))
+{
+    <p>@_status</p>
+}
+@if (!string.IsNullOrEmpty(_text))
+{
+    <pre>@_text</pre>
+}
+
+@code {
+    string _apiBase = "http://localhost:5080/";
+    string? _status;
+    string? _text;
+
+    async Task OnFile(InputFileChangeEventArgs e)
+    {
+        _status = "Uploading...";
+        _text = null;
+        try
+        {
+            await using Stream stream = e.File.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024);
+            using var content = new MultipartFormDataContent();
+            var streamContent = new StreamContent(stream);
+            content.Add(streamContent, "file", e.File.Name);
+            using HttpResponseMessage response = await Http.PostAsync(Combine(_apiBase, "ocr"), content);
+            string body = await response.Content.ReadAsStringAsync();
+            if (!response.IsSuccessStatusCode)
+            {
+                _status = $"HTTP {(int)response.StatusCode}";
+                _text = body;
+                return;
+            }
+            _status = "OK";
+            _text = body;
+        }
+        catch (Exception ex)
+        {
+            _status = ex.Message;
+        }
+    }
+
+    static string Combine(string baseUrl, string path)
+        => $"{baseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+}

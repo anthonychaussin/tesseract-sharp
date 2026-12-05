@@ -44,9 +44,27 @@ namespace tesseract_sharp.Hosting
             services.TryAddTransient<IOcrEngine>(sp =>
             {
                 OcrOptions options = sp.GetRequiredService<IOptions<OcrOptions>>().Value;
+                IEnumerable<IOcrPostProcessor> processors = sp.GetServices<IOcrPostProcessor>();
+                if (processors.Any())
+                {
+                    options = options.With();
+                    options.PostProcessors = processors.ToList();
+                }
+
                 return new OcrEngine(options);
             });
 
+            return services;
+        }
+
+        /// <summary>
+        /// Registers an <see cref="IOcrPostProcessor"/> that is attached to engines created via DI.
+        /// </summary>
+        public static IServiceCollection AddOcrPostProcessor<TProcessor>(this IServiceCollection services)
+            where TProcessor : class, IOcrPostProcessor
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<IOcrPostProcessor, TProcessor>());
             return services;
         }
     }

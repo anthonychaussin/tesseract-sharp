@@ -138,6 +138,31 @@ namespace tesseract_sharp.Core
         public bool AutoLanguage { get; set; }
 
         /// <summary>
+        /// Dual-pass consensus mode.
+        /// </summary>
+        public OcrConsensusMode ConsensusMode { get; set; } = OcrConsensusMode.Single;
+
+        /// <summary>
+        /// Optional input validation policy applied before decoding images.
+        /// </summary>
+        public OcrInputPolicy? InputPolicy { get; set; }
+
+        /// <summary>
+        /// Optional post-processors applied after building the recognition result.
+        /// </summary>
+        public IList<IOcrPostProcessor>? PostProcessors { get; set; }
+
+        /// <summary>
+        /// Optional path to a user words dictionary file (one word per line).
+        /// </summary>
+        public string? UserWordsPath { get; set; }
+
+        /// <summary>
+        /// Optional path to a user patterns file.
+        /// </summary>
+        public string? UserPatternsPath { get; set; }
+
+        /// <summary>
         /// Returns a shallow copy with selected properties overridden.
         /// </summary>
         public OcrOptions With(
@@ -182,7 +207,12 @@ namespace tesseract_sharp.Core
                 MinMeanConfidence = MinMeanConfidence,
                 DropLowConfidenceWords = DropLowConfidenceWords,
                 ApplyTextCorrection = applyTextCorrection ?? ApplyTextCorrection,
-                AutoLanguage = AutoLanguage
+                AutoLanguage = AutoLanguage,
+                ConsensusMode = ConsensusMode,
+                InputPolicy = InputPolicy,
+                PostProcessors = PostProcessors,
+                UserWordsPath = UserWordsPath,
+                UserPatternsPath = UserPatternsPath
             };
         }
     }
