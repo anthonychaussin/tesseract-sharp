@@ -8,9 +8,13 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace tesseract_sharp.Generators
 {
+    /// <summary>
+    /// Emits <c>{TypeName}OcrMapper.FromResult(OcrResult)</c> for classes marked with <c>[OcrDocument]</c>.
+    /// </summary>
     [Generator]
     public sealed class OcrMapperGenerator : IIncrementalGenerator
     {
+        /// <inheritdoc />
         public void Initialize(IncrementalGeneratorInitializationContext context)
         {
             IncrementalValuesProvider<INamedTypeSymbol> classes = context.SyntaxProvider

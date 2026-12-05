@@ -48,7 +48,7 @@ namespace tesseract_sharp.Hosting
                 if (processors.Any())
                 {
                     options = options.With();
-                    options.PostProcessors = processors.ToList();
+                    options.PostProcessors = [.. processors];
                 }
 
                 return new OcrEngine(options);
@@ -60,6 +60,12 @@ namespace tesseract_sharp.Hosting
         /// <summary>
         /// Registers an <see cref="IOcrPostProcessor"/> that is attached to engines created via DI.
         /// </summary>
+        /// <typeparam name="TProcessor">Post-processor implementation.</typeparam>
+        /// <param name="services">Service collection.</param>
+        /// <returns>The same service collection for chaining.</returns>
+        /// <remarks>
+        /// All registered processors are copied onto <see cref="OcrOptions.PostProcessors"/> when resolving <see cref="IOcrEngine"/>.
+        /// </remarks>
         public static IServiceCollection AddOcrPostProcessor<TProcessor>(this IServiceCollection services)
             where TProcessor : class, IOcrPostProcessor
         {

@@ -1,5 +1,4 @@
 ﻿using System.Runtime.InteropServices;
-using System.Text;
 
 namespace tesseract_sharp.Interop
 {
@@ -464,6 +463,24 @@ namespace tesseract_sharp.Interop
         public static partial IntPtr PixClone(IntPtr pix);
 
         /// <summary>
+        /// Returns the bit depth of a PIX (1, 2, 4, 8, 16, 32).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixGetDepth")]
+        public static partial int PixGetDepth(IntPtr pix);
+
+        /// <summary>
+        /// Converts a PIX to 8 bpp grayscale (cmapflag: 0 = no colormap).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixConvertTo8")]
+        public static partial IntPtr PixConvertTo8(IntPtr pixs, int cmapflag);
+
+        /// <summary>
+        /// Converts a PIX to 1 bpp using a fixed threshold (0-255).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixConvertTo1")]
+        public static partial IntPtr PixConvertTo1(IntPtr pixs, int threshold);
+
+        /// <summary>
         /// Destroys a Leptonica PIX handle.
         /// </summary>
         /// <param name="pix">PIX handle.</param>
@@ -476,7 +493,20 @@ namespace tesseract_sharp.Interop
         public const int L_CLONE = 2;
 
         /// <summary>
-        /// Converts a UTF-8 null-terminated string pointer to a managed string.
+        /// Returns whether the page iterator is at the beginning of the given layout level.
+        /// </summary>
+        [LibraryImport("tesseract55", EntryPoint = "TessPageIteratorIsAtBeginningOf")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static partial bool TessPageIteratorIsAtBeginningOf(IntPtr handle, int level);
+
+        /// <summary>
+        /// Reads an image from a pinned UTF-8 memory buffer (Leptonica <c>pixReadMem</c>).
+        /// </summary>
+        [LibraryImport("leptonica-1.87.0", EntryPoint = "pixReadMem")]
+        public static partial IntPtr PixReadMemPtr(IntPtr data, nuint size);
+
+        /// <summary>
+        /// Converts a UTF-8 null-terminated string pointer to a managed string without an intermediate byte[].
         /// </summary>
         /// <param name="ptr">Pointer to UTF-8 string.</param>
         /// <returns>The managed string.</returns>
@@ -485,13 +515,8 @@ namespace tesseract_sharp.Interop
             if (ptr == IntPtr.Zero)
                 return string.Empty;
 
-            int len = 0;
-            while (Marshal.ReadByte(ptr, len) != 0)
-                len++;
-
-            byte[] buffer = new byte[len];
-            Marshal.Copy(ptr, buffer, 0, len);
-            return Encoding.UTF8.GetString(buffer);
+            // Runtime-optimized path (no manual length scan + byte[] alloc).
+            return Marshal.PtrToStringUTF8(ptr) ?? string.Empty;
         }
     }
 }

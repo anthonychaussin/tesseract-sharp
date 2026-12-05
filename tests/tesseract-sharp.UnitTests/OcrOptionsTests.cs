@@ -15,6 +15,7 @@ namespace tesseract_sharp.UnitTests
             Assert.Equal(PageSegMode.Auto, options.PageSegMode);
             Assert.Equal(EngineMode.Default, options.EngineMode);
             Assert.True(options.AllowDownload);
+            Assert.Equal(TessdataKind.Fast, options.TessdataKind);
             Assert.False(options.AutoColumns);
             Assert.False(options.EstimateFontAttributes);
             Assert.False(options.IncludeWords);
@@ -26,6 +27,21 @@ namespace tesseract_sharp.UnitTests
             Assert.False(options.IncludePageXml);
             Assert.Null(options.Region);
             Assert.Null(options.Variables);
+            Assert.NotNull(options.Preprocess);
+            Assert.True(options.Preprocess!.Deskew);
+            Assert.True(options.Preprocess.Binarize);
+            Assert.True(options.Preprocess.Adaptive);
+        }
+
+        [Fact]
+        public void Preprocess_DefaultIsAdaptive_AndCanBeDisabled()
+        {
+            Assert.True(OcrPreprocessOptions.Auto.Adaptive);
+            Assert.False(OcrPreprocessOptions.Aggressive.Adaptive);
+            Assert.True(OcrPreprocessOptions.Auto.HasWork);
+
+            OcrOptions disabled = new OcrOptions().With(clearPreprocess: true);
+            Assert.Null(disabled.Preprocess);
         }
 
         [Fact]

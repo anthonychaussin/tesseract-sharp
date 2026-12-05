@@ -179,12 +179,12 @@ namespace tesseract_sharp.IntegrationTests
         {
             using var pool = new OcrEnginePool(new OcrOptions { Language = "eng" }, maxSize: 1);
             OcrResult first;
-            using (OcrEnginePool.Lease lease = pool.RentLease())
+            using (OcrEngineLease lease = pool.RentLease())
             {
                 first = lease.Engine.Read(TestImagePath());
             }
 
-            using (OcrEnginePool.Lease lease = pool.RentLease())
+            using (OcrEngineLease lease = pool.RentLease())
             {
                 OcrResult second = lease.Engine.Read(TestImagePath());
                 Assert.False(string.IsNullOrWhiteSpace(second.Text));
@@ -263,7 +263,7 @@ namespace tesseract_sharp.IntegrationTests
         private static bool IsAtLeastVersion(string version, int major, int minor, int patch)
         {
             // Native strings look like "5.5.2" or "5.5.5-..."
-            string numeric = new string(version.TakeWhile(ch => char.IsDigit(ch) || ch == '.').ToArray());
+            string numeric = new string([.. version.TakeWhile(ch => char.IsDigit(ch) || ch == '.')]);
             string[] parts = numeric.Split('.', StringSplitOptions.RemoveEmptyEntries);
             int vMajor = parts.Length > 0 && int.TryParse(parts[0], out int m) ? m : 0;
             int vMinor = parts.Length > 1 && int.TryParse(parts[1], out int n) ? n : 0;

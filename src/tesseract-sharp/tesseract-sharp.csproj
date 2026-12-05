@@ -23,6 +23,7 @@
 		<SymbolPackageFormat>snupkg</SymbolPackageFormat>
 		<Title>Tesseract-Sharp</Title>
 		<EnforceCodeStyleInBuild>True</EnforceCodeStyleInBuild>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 	</PropertyGroup>
 
 	<ItemGroup>

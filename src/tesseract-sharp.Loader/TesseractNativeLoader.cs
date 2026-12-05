@@ -10,6 +10,7 @@ namespace tesseract_sharp.Loader
     {
         private static readonly object _sync = new();
         private static readonly HashSet<Assembly> _registeredAssemblies = new();
+        private static int _ompConfigured;
 
         /// <summary>
         /// Ensures the native library resolver is registered once per process.
@@ -26,6 +27,7 @@ namespace tesseract_sharp.Loader
         public static void EnsureLoaded(Assembly targetAssembly)
         {
             ArgumentNullException.ThrowIfNull(targetAssembly);
+            ConfigureOpenMpThreadLimit();
 
             lock (_sync)
             {
@@ -34,6 +36,20 @@ namespace tesseract_sharp.Loader
             }
 
             NativeLibrary.SetDllImportResolver(targetAssembly, Resolve);
+        }
+
+        /// <summary>
+        /// Caps OpenMP worker teams to one thread per process unless the host already set
+        /// <c>OMP_THREAD_LIMIT</c>. Avoids oversubscription when pooling engines.
+        /// </summary>
+        private static void ConfigureOpenMpThreadLimit()
+        {
+            if (Interlocked.Exchange(ref _ompConfigured, 1) != 0)
+                return;
+
+            string? existing = Environment.GetEnvironmentVariable("OMP_THREAD_LIMIT");
+            if (string.IsNullOrWhiteSpace(existing))
+                Environment.SetEnvironmentVariable("OMP_THREAD_LIMIT", "1");
         }
 
         private static IntPtr Resolve(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)

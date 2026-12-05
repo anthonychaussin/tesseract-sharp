@@ -14,9 +14,11 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\tesseract-sharp\tesseract-sharp.csproj" />
+    <ProjectReference Include="..\..\src\tesseract-sharp.Core\tesseract-sharp.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\..\assets\test.png" CopyToOutputDirectory="PreserveNewest" Link="assets\test.png" />
+    <None Include="..\..\assets\test.png" CopyToOutputDirectory="PreserveNewest" Link="assets\test.png" Condition="Exists('..\..\assets\test.png')" />
+    <None Include="..\..\assets\corpus\oliver\page.png" CopyToOutputDirectory="PreserveNewest" Link="assets\corpus\oliver\page.png" Condition="Exists('..\..\assets\corpus\oliver\page.png')" />
   </ItemGroup>
 </Project>
