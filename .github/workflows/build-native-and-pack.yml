@@ -33,7 +33,7 @@ jobs:
           - runner: macos-latest
             artifact: osx-arm64
             script: bash ./native/scripts/build-native-macos.sh native/artifacts/osx-arm64
-          - runner: macos-13
+          - runner: macos-26-intel
             artifact: osx-x64
             script: bash ./native/scripts/build-native-macos.sh native/artifacts/osx-x64
     steps:

@@ -105,6 +105,24 @@ else
     git -C tesseract checkout -f $resolvedTesseractRef
 }
 
+if ($triplet -eq 'arm64-windows' -and $resolvedTesseractRef -eq '5.5.5')
+{
+    # Backport of tesseract-ocr/tesseract#4805 (released in 5.5.6). MSVC for
+    # ARM64 defines __ARM_ARCH_ISA_A64 but the NEON sources are not built, so
+    # linking fails with 8 unresolved externals. Drop this when upgrading.
+    Write-Step "Applying upstream fix for Windows ARM64 linking (tesseract#4805)"
+    $simdDetect = Join-Path $srcDir 'tesseract\src\arch\simddetect.cpp'
+    $guard = '#if defined(FAST_FLOAT) && defined(__ARM_ARCH_ISA_A64)'
+    $source = [System.IO.File]::ReadAllText($simdDetect)
+    $pattern = [regex]::Escape($guard) + '(?=\r?\n)'
+    if ([regex]::Matches($source, $pattern).Count -ne 2)
+    {
+        throw "Cannot apply tesseract#4805: expected 2 NEON guards in $simdDetect"
+    }
+    $source = [regex]::Replace($source, $pattern, "$guard && (defined(HAVE_NEON) || defined(__aarch64__))")
+    [System.IO.File]::WriteAllText($simdDetect, $source)
+}
+
 $tessBuild = Join-Path $buildRoot 'tesseract'
 
 $cmakeArch = if ($triplet -eq 'arm64-windows') { 'ARM64' } else { 'x64' }
